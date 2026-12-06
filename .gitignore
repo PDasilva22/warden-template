@@ -44,3 +44,6 @@ Thumbs.db
 runs/
 *.jsonl.bak
 .shadow-checkpoints/
+
+# Private Melian dev harness — never published
+warden_dev.py
