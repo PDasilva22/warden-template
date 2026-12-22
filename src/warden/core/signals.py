@@ -1,10 +1,7 @@
 """Non-blocking HOTL (human-over-the-loop) inbox with exactly-once effects.
 
-Flow: ``post`` → ``drain`` (marks EN_PROCESO) → process → ``confirm``
-(marks APLICADO). Nothing blocks: ``drain`` returns whatever there is.
-
-The state names are Spanish and part of the on-disk format: PENDIENTE
-(pending), EN_PROCESO (in progress), APLICADO (applied), IN_DOUBT.
+Flow: ``post`` → ``drain`` (marks IN_PROGRESS) → process → ``confirm``
+(marks APPLIED). Nothing blocks: ``drain`` returns whatever there is.
 
 Durability follows the bus philosophy: append-only JSONL log with fsync;
 every state change appends a record and replay keeps the last record per id.
@@ -12,7 +9,7 @@ every state change appends a record and replay keeps the last record per id.
 
 - The processor executes the effect and records it in the EffectLog.
 - If the process crashes between executing and ``confirm``, ``recover()``
-  sees the recorded effect and marks the signal APLICADO without re-running.
+  sees the recorded effect and marks the signal APPLIED without re-running.
 - If it crashes before recording, the signal is left IN_DOUBT: whether the
   effect happened is unknown, and it is surfaced for a human/agent decision.
 
@@ -43,9 +40,9 @@ class InvalidTransitionError(SignalError):
 class SignalState(str, Enum):
     """Lifecycle states of a HOTL signal."""
 
-    PENDIENTE = "pendiente"
-    EN_PROCESO = "en_proceso"
-    APLICADO = "aplicado"
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    APPLIED = "applied"
     IN_DOUBT = "in_doubt"
 
 
@@ -147,11 +144,11 @@ class SignalInbox:
 
         inbox = SignalInbox(path=Path("runs/run-001/signals.jsonl"))
         sig = inbox.post(sender="user", payload={"action": "deploy"})
-        batch = inbox.drain()          # marks EN_PROCESO, does not block
+        batch = inbox.drain()          # marks IN_PROGRESS, does not block
         ...process each signal...
-        inbox.confirm(sig.id)          # marks APLICADO + records the effect
+        inbox.confirm(sig.id)          # marks APPLIED + records the effect
         # after a crash:
-        inbox.recover()                # reconciles EN_PROCESO vs EffectLog
+        inbox.recover()                # reconciles IN_PROGRESS vs EffectLog
         inbox.in_doubt()               # signals whose effect is unknown
     """
 
@@ -195,12 +192,12 @@ class SignalInbox:
     # -- public API ------------------------------------------------------
 
     def post(self, sender: str, payload: dict[str, Any] | None = None) -> Signal:
-        """Create and persist a signal in the PENDIENTE state."""
+        """Create and persist a signal in the PENDING state."""
         sig = Signal(
             id=uuid.uuid4().hex,
             sender=sender,
             payload=payload or {},
-            state=SignalState.PENDIENTE,
+            state=SignalState.PENDING,
             timestamp=time.time(),
         )
         self._order.append(sig.id)
@@ -208,55 +205,55 @@ class SignalInbox:
         return sig
 
     def drain(self) -> list[Signal]:
-        """Return every PENDIENTE signal and mark it EN_PROCESO.
+        """Return every PENDING signal and mark it IN_PROGRESS.
 
         Non-blocking: if there is nothing, it returns ``[]`` immediately.
         """
         out: list[Signal] = []
         for sid in self._order:
             sig = self._signals[sid]
-            if sig.state == SignalState.PENDIENTE:
-                sig.state = SignalState.EN_PROCESO
+            if sig.state == SignalState.PENDING:
+                sig.state = SignalState.IN_PROGRESS
                 self._append(sig)
                 out.append(sig)
         return out
 
     def confirm(self, signal_id: str) -> Signal:
-        """Mark the signal APLICADO with an exactly-once guarantee.
+        """Mark the signal APPLIED with an exactly-once guarantee.
 
         Records the effect in the EffectLog *before* materializing the
-        APLICADO state: if the process crashes in between, ``recover()``
+        APPLIED state: if the process crashes in between, ``recover()``
         reconciles without re-running. Idempotent: confirming twice does not
         duplicate the effect.
         """
         sig = self._signals.get(signal_id)
         if sig is None:
             raise SignalError(f"unknown signal: {signal_id}")
-        if sig.state == SignalState.APLICADO:
+        if sig.state == SignalState.APPLIED:
             return sig  # idempotent
-        if sig.state not in (SignalState.EN_PROCESO, SignalState.IN_DOUBT):
+        if sig.state not in (SignalState.IN_PROGRESS, SignalState.IN_DOUBT):
             raise InvalidTransitionError(
                 f"cannot confirm a signal in state {sig.state.value}"
             )
         self.effects.record(signal_id)
-        sig.state = SignalState.APLICADO
+        sig.state = SignalState.APPLIED
         self._append(sig)
         return sig
 
     def recover(self) -> list[Signal]:
-        """Reconcile EN_PROCESO signals against the EffectLog (post-crash).
+        """Reconcile IN_PROGRESS signals against the EffectLog (post-crash).
 
-        - Effect recorded → APLICADO (it already happened; do not re-run).
+        - Effect recorded → APPLIED (it already happened; do not re-run).
         - Effect not recorded → IN_DOUBT (whether it happened is unknown; it
           is surfaced for a human/agent decision via ``in_doubt()``).
         """
         moved: list[Signal] = []
         for sid in self._order:
             sig = self._signals[sid]
-            if sig.state != SignalState.EN_PROCESO:
+            if sig.state != SignalState.IN_PROGRESS:
                 continue
             if self.effects.has(sid):
-                sig.state = SignalState.APLICADO
+                sig.state = SignalState.APPLIED
             else:
                 sig.state = SignalState.IN_DOUBT
             self._append(sig)
@@ -276,7 +273,7 @@ class SignalInbox:
         return [
             self._signals[sid]
             for sid in self._order
-            if self._signals[sid].state == SignalState.PENDIENTE
+            if self._signals[sid].state == SignalState.PENDING
         ]
 
     def get(self, signal_id: str) -> Signal | None:

@@ -18,10 +18,10 @@ def inbox(tmp_path):
 
 
 class TestPost:
-    def test_post_returns_signal_pendiente(self, inbox):
+    def test_post_returns_pending_signal(self, inbox):
         sig = inbox.post(sender="user", payload={"action": "deploy"})
         assert isinstance(sig, Signal)
-        assert sig.state == SignalState.PENDIENTE
+        assert sig.state == SignalState.PENDING
         assert sig.sender == "user"
         assert sig.payload == {"action": "deploy"}
         assert sig.id
@@ -42,12 +42,12 @@ class TestPost:
 
 
 class TestDrain:
-    def test_drain_returns_pending_and_marks_en_proceso(self, inbox):
+    def test_drain_returns_pending_and_marks_in_progress(self, inbox):
         s1 = inbox.post(sender="a")
         s2 = inbox.post(sender="b")
         batch = inbox.drain()
         assert [s.id for s in batch] == [s1.id, s2.id]
-        assert all(s.state == SignalState.EN_PROCESO for s in batch)
+        assert all(s.state == SignalState.IN_PROGRESS for s in batch)
 
     def test_drain_is_non_blocking_when_empty(self, inbox):
         assert inbox.drain() == []
@@ -66,12 +66,12 @@ class TestDrain:
 
 
 class TestConfirm:
-    def test_confirm_marks_aplicado(self, inbox):
+    def test_confirm_marks_applied(self, inbox):
         sig = inbox.post(sender="u")
         inbox.drain()
         out = inbox.confirm(sig.id)
-        assert out.state == SignalState.APLICADO
-        assert inbox.get(sig.id).state == SignalState.APLICADO
+        assert out.state == SignalState.APPLIED
+        assert inbox.get(sig.id).state == SignalState.APPLIED
 
     def test_confirm_records_effect(self, inbox):
         sig = inbox.post(sender="u")
@@ -85,7 +85,7 @@ class TestConfirm:
         inbox.confirm(sig.id)
         inbox.confirm(sig.id)  # second time: the effect is not duplicated
         assert inbox.effects.keys() == {sig.id}
-        assert inbox.get(sig.id).state == SignalState.APLICADO
+        assert inbox.get(sig.id).state == SignalState.APPLIED
 
     def test_confirm_without_drain_fails(self, inbox):
         sig = inbox.post(sender="u")
@@ -107,7 +107,7 @@ class TestPersistence:
         inbox2 = SignalInbox(path=path)
         restored = inbox2.get(sig.id)
         assert restored is not None
-        assert restored.state == SignalState.EN_PROCESO
+        assert restored.state == SignalState.IN_PROGRESS
         assert restored.payload == {"x": 1}
 
     def test_all_and_pending(self, inbox):
@@ -138,7 +138,7 @@ class TestEffectLog:
 
 
 class TestCrashRecovery:
-    def test_effect_recorded_before_crash_recovers_aplicado(self, tmp_path):
+    def test_effect_recorded_before_crash_recovers_applied(self, tmp_path):
         path = tmp_path / "signals.jsonl"
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u")
@@ -150,7 +150,7 @@ class TestCrashRecovery:
         inbox2 = SignalInbox(path=path)
         moved = inbox2.recover()
         assert [s.id for s in moved] == [sig.id]
-        assert inbox2.get(sig.id).state == SignalState.APLICADO
+        assert inbox2.get(sig.id).state == SignalState.APPLIED
         assert inbox2.in_doubt() == []
 
     def test_effect_missing_becomes_in_doubt(self, tmp_path):
@@ -175,7 +175,7 @@ class TestCrashRecovery:
         inbox2.recover()
         # human review decides to apply it
         inbox2.confirm(sig.id)
-        assert inbox2.get(sig.id).state == SignalState.APLICADO
+        assert inbox2.get(sig.id).state == SignalState.APPLIED
 
     def test_recover_leaves_pending_alone(self, tmp_path):
         path = tmp_path / "signals.jsonl"
@@ -185,4 +185,4 @@ class TestCrashRecovery:
         inbox2 = SignalInbox(path=path)
         moved = inbox2.recover()
         assert moved == []
-        assert inbox2.get(sig.id).state == SignalState.PENDIENTE
+        assert inbox2.get(sig.id).state == SignalState.PENDING
