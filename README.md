@@ -39,7 +39,7 @@ src/warden/
 A contract answers six questions before any action runs: **why** (purpose), **where** (scope), **what may** (allowed effects/tools), **what must never** (forbidden effects), **how much** (budget, timeout), and **how we know** (success criteria). Contracts have a lifecycle (`DRAFTING → ACTIVE → PAUSED/COMPLETED/FAILED`), a content fingerprint, and fail-closed budget checks.
 
 ### Fail-closed policy
-Ordered rules, first match wins, default `DENY`. Condition evaluation is bounded (safe builtins only). Every decision is logged to the bus.
+Ordered rules, first match wins, default `DENY`. Conditions are a whitelisted subset of Python expressions, interpreted over the AST without `eval`: no attribute access (except `.get()` on mappings), comprehensions or imports. Every decision is logged to the bus.
 
 ### Run-scoped budgets
 A price book per model (USD per 1M tokens, conservative fallback flagged as approximate). Caps on cost, steps, and tokens. Exceeding a cap stops the run — never continue-with-debt.
