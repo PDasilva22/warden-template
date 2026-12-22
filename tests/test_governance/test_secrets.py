@@ -28,7 +28,7 @@ class TestSecretStore:
         assert store.names() == ["api_key", "token"]
 
     def test_never_persists_to_disk(self, tmp_path, monkeypatch):
-        # El store vive solo en RAM: operar con él no crea ningún archivo.
+        # The store lives only in RAM: using it creates no file.
         monkeypatch.chdir(tmp_path)
         store = SecretStore()
         store.set("api_key", "***")
@@ -38,7 +38,7 @@ class TestSecretStore:
         assert list(tmp_path.iterdir()) == []
 
     def test_fresh_store_is_empty(self):
-        # Sin persistencia, un store nuevo no conoce secretos anteriores.
+        # Without persistence, a new store knows no earlier secrets.
         first = SecretStore()
         first.set("api_key", "***")
         second = SecretStore()
@@ -132,7 +132,7 @@ class TestZeroSecretsInContext:
         store.set("api_key", "***")
         context = {"messages": [{"role": "user", "content": "hi"}],
                    "meta": {"debug": "***"}}
-        # verify_context recorre dicts, listas y strings anidados.
+        # verify_context walks nested dicts, lists and strings.
         assert store.verify_context(context) == ["api_key"]
 
     def test_verify_context_clean(self):

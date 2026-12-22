@@ -1,10 +1,10 @@
 """Orchestrator: hierarchical agent spawning with budget inheritance,
 depth limits, retry with cost, isolation, and reservation management.
 
-Patrón de gobernanza: el orchestrator genera (spawn) agentes hijos bajo
-contrato, respetando el presupuesto del padre (fail-closed si insuficiente),
-profundidad máxima (default=3), reintento con coste, aislamiento (fallo del
-hijo no tumba al padre) y liberación de reserva al terminar.
+Governance pattern: the orchestrator spawns child agents under contract,
+respecting the parent's budget (fail-closed if insufficient), a maximum
+depth (default=3), retry with cost, isolation (a failing child does not
+bring down the parent) and release of the reservation when done.
 """
 
 from __future__ import annotations
@@ -19,21 +19,21 @@ from warden.governance.budget import BudgetGuard
 
 
 class SpawnRefused(Exception):
-    """Spawn rechazado por gobernanza (presupuesto o profundidad)."""
+    """Spawn refused by governance (budget or depth)."""
 
 
 @dataclass
 class SpawnParams:
-    """Parámetros de spawn de un agente hijo.
+    """Parameters for spawning a child agent.
 
     Attributes:
-        budget_usd: presupuesto solicitado (USD). Si None, se hereda
-            todo el presupuesto restante del padre.
-        budget_steps: pasos/tokens solicitados. Si None, se hereda
-            todo el presupuesto restante del padre.
-        max_retries: número máximo de reintentos ante fallo.
-        context: datos del entorno pasados al agente hijo.
-        contract: contrato que rige al agente hijo (delegado por el runner).
+        budget_usd: requested budget (USD). If None, the parent's whole
+            remaining budget is inherited.
+        budget_steps: requested steps/tokens. If None, the parent's whole
+            remaining budget is inherited.
+        max_retries: maximum number of retries on failure.
+        context: environment data passed to the child agent.
+        contract: contract governing the child agent (delegated by the runner).
     """
 
     budget_usd: float | None = None
@@ -45,7 +45,7 @@ class SpawnParams:
 
 @dataclass
 class SpawnResult:
-    """Resultado de spawn: información sobre el agente hijo generado."""
+    """Spawn result: information about the child agent that was spawned."""
 
     success: bool
     result: AgentResult | None
@@ -54,14 +54,14 @@ class SpawnResult:
 
 
 class Orchestrator:
-    """Orchestrador de agentes: genera hijos con presupuesto heredado,
-    profundidad, reintento y aislamiento.
+    """Agent orchestrator: spawns children with inherited budget, depth
+    limit, retries and isolation.
 
     Attributes:
-        guard: BudgetGuard del padre (contiene el presupuesto total).
-        bus: EventBus para eventos de spawn.
-        depth: profundidad actual (0 = raíz).
-        max_depth: profundidad máxima permitida (default 3).
+        guard: the parent's BudgetGuard (holds the total budget).
+        bus: EventBus for spawn events.
+        depth: current depth (0 = root).
+        max_depth: maximum allowed depth (default 3).
     """
 
     def __init__(
@@ -79,32 +79,32 @@ class Orchestrator:
         self._reserved_steps: int = 0
 
     def spawn(self, child: BaseAgent, params: SpawnParams) -> SpawnResult:
-        """Genera un agente hijo dentro de los límites de gobernanza.
+        """Spawn a child agent within the governance limits.
 
-        1. Verifica profundidad máxima (fail-closed si agotada).
-        2. Verifica presupuesto heredado (fail-closed si insuficiente).
-        3. Publica evento "spawn" en el bus.
-        4. Reserva presupuesto (guardado interno, no al guard).
-        5. Ejecuta el hijo con reintento (aísla excepciones).
-        6. Libera la reserva en finally (siempre).
+        1. Check the maximum depth (fail-closed if exhausted).
+        2. Check the inherited budget (fail-closed if insufficient).
+        3. Publish a "spawn" event on the bus.
+        4. Reserve budget (tracked internally, not in the guard).
+        5. Run the child with retries (isolates exceptions).
+        6. Release the reservation in finally (always).
 
         Args:
-            child: agente hijo a generar.
-            params: parámetros de spawn (presupuesto, retries, contexto).
+            child: child agent to spawn.
+            params: spawn parameters (budget, retries, context).
 
         Returns:
-            SpawnResult con éxito, resultado, intentos y error (si aplica).
+            SpawnResult with success, result, attempts and error (if any).
 
         Raises:
-            SpawnRefused: si profundidad máxima o presupuesto insuficiente.
+            SpawnRefused: if the maximum depth is reached or the budget is insufficient.
         """
-        # 1. Profundidad
+        # 1. Depth
         if self.depth >= self.max_depth:
             raise SpawnRefused(
-                f"Profundidad máxima alcanzada (depth={self.depth}, max_depth={self.max_depth})"
+                f"Maximum depth reached (depth={self.depth}, max_depth={self.max_depth})"
             )
 
-        # 2. Presupuesto heredado (fail-closed si insuficiente)
+        # 2. Inherited budget (fail-closed if insufficient)
         requested_usd = params.budget_usd or self.guard.remaining_usd()
         requested_steps = params.budget_steps or self.guard.remaining_steps()
         available_usd = self.guard.remaining_usd() - self._reserved_usd
@@ -112,12 +112,12 @@ class Orchestrator:
 
         if requested_usd > available_usd or requested_steps > available_steps:
             raise SpawnRefused(
-                f"Presupuesto insuficiente para spawn: se "
-                f"pidieron ${requested_usd:.4f}/{requested_steps} "
-                f"disponibles ${available_usd:.4f}/{available_steps}"
+                f"Insufficient budget for spawn: "
+                f"requested ${requested_usd:.4f}/{requested_steps} "
+                f"available ${available_usd:.4f}/{available_steps}"
             )
 
-        # 3. Publicar evento de spawn
+        # 3. Publish the spawn event
         if self._bus is not None:
             self._bus.publish(
                 actor="orchestrator",
@@ -130,11 +130,11 @@ class Orchestrator:
                 },
             )
 
-        # 4. Reservar presupuesto
+        # 4. Reserve budget
         self._reserved_usd += requested_usd
         self._reserved_steps += requested_steps
 
-        # 5. Ejecutar con reintento (aísla excepciones)
+        # 5. Run with retries (isolates exceptions)
         max_attempts = 1 + params.max_retries
         result: SpawnResult | None = None
         last_error: str | None = None
@@ -157,7 +157,7 @@ class Orchestrator:
                     last_error = str(exc)
 
         finally:
-            # 6. Liberar reserva (siempre, incluso si falló el hijo)
+            # 6. Release the reservation (always, even if the child failed)
             self._reserved_usd -= requested_usd
             self._reserved_steps -= requested_steps
             if result is None:

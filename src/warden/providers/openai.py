@@ -1,12 +1,12 @@
-"""OpenAI provider con import lazy del SDK y cliente inyectable para tests.
+"""OpenAI provider with lazy SDK import and an injectable client for tests.
 
-El SDK `openai` NO se importa en la cabecera del módulo: solo dentro del
-constructor, y únicamente si no se inyecta un cliente (patrón ADR-0002:
-core 0-deps; el SDK es un extra `pip install -e '.[providers]'`).
+The `openai` SDK is NOT imported at module level: only in the constructor,
+and only if no client is injected (ADR-0002 pattern: zero-dependency core;
+the SDK is an extra, `pip install -e '.[providers]'`).
 
-Para tests sin red ni API keys se usa `MockOpenAIClient`, que imita el
-shape del SDK >= 1.0 (chat.completions.create -> choices[].message.content
-+ usage.prompt_tokens/completion_tokens) y responde de forma determinista.
+Tests without network or API keys use `MockOpenAIClient`, which mimics the
+shape of the SDK >= 1.0 (chat.completions.create -> choices[].message.content
++ usage.prompt_tokens/completion_tokens) and answers deterministically.
 """
 
 from __future__ import annotations
@@ -16,18 +16,18 @@ from typing import Any
 
 from warden.providers.base import BaseProvider, ProviderResult
 
-# Precio de referencia por 1M de tokens (USD). El runner real debería
-# leer el price book del contrato; este fallback es conservador.
+# Reference price per 1M tokens (USD). A real runner should read the
+# contract's price book; this fallback is conservative.
 _DEFAULT_PRICE_PER_1M = {"input": 2.50, "output": 10.00}
 _DEFAULT_MODEL = "gpt-4o-mini"
 
 
 class MockOpenAIClient:
-    """Cliente falso determinista con la misma superficie que el SDK openai.
+    """Deterministic fake client with the same surface as the openai SDK.
 
-    Cada llamada a `chat.completions.create` consume la siguiente respuesta
-    de la lista; si se agotan, la última se repite en bucle. Los token
-    counts son estimados deterministas (len//4) salvo que se fijen.
+    Each call to `chat.completions.create` consumes the next response in the
+    list; when they run out, the list starts over. Token counts are
+    deterministic estimates (len//4) unless they are fixed.
     """
 
     def __init__(
@@ -45,7 +45,7 @@ class MockOpenAIClient:
         self.chat = types_simple_namespace(completions=types_simple_namespace(create=self.create))
 
     def create(self, *, model: str, messages: list[dict[str, str]], **kwargs: Any):
-        """Imita openai.chat.completions.create. Registra la última llamada."""
+        """Mimic openai.chat.completions.create. Records the last call."""
         self.call_count += 1
         self.last_call = {"model": model, "messages": messages, "kwargs": kwargs}
         content = next(self._cycle)
@@ -62,22 +62,22 @@ class MockOpenAIClient:
 
 
 def types_simple_namespace(**kwargs: Any) -> Any:
-    """Helper local para construir objetos tipo SimpleNamespace sin import costoso."""
+    """Local helper to build SimpleNamespace-like objects."""
     import types
 
     return types.SimpleNamespace(**kwargs)
 
 
 class OpenAIProvider(BaseProvider):
-    """Provider de OpenAI: chat completions con tracking de tokens.
+    """OpenAI provider: chat completions with token tracking.
 
     Args:
-        client: cliente del SDK (o MockOpenAIClient). Si es None, se
-            instancia el SDK real con import lazy (ImportError claro si
-            no está instalado).
-        model: modelo por defecto para generate().
-        api_key: key para el cliente real (solo si client is None).
-        price_per_1m: override del price book para este provider.
+        client: SDK client (or MockOpenAIClient). If None, the real SDK is
+            instantiated with a lazy import (clear ImportError if it is not
+            installed).
+        model: default model for generate().
+        api_key: key for the real client (only if client is None).
+        price_per_1m: price book override for this provider.
     """
 
     def __init__(
@@ -95,12 +95,12 @@ class OpenAIProvider(BaseProvider):
 
     @staticmethod
     def _build_sdk_client(api_key: str | None) -> Any:
-        """Import lazy del SDK openai con error claro si no está instalado."""
+        """Lazy import of the openai SDK, with a clear error if missing."""
         try:
-            import openai  # lazy: solo aquí se carga el SDK
+            import openai  # lazy: the SDK is only loaded here
         except ImportError as exc:
             raise ImportError(
-                "El provider OpenAI requiere el SDK 'openai'. "
+                "The OpenAI provider requires the 'openai' SDK. "
                 "Install the extra from your checkout: pip install -e '.[providers]'"
             ) from exc
         return openai.OpenAI(api_key=api_key)
@@ -110,7 +110,7 @@ class OpenAIProvider(BaseProvider):
         return "openai"
 
     def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> ProviderResult:
-        """Llama a chat.completions.create y devuelve ProviderResult."""
+        """Call chat.completions.create and return a ProviderResult."""
         model = kwargs.pop("model", self._model)
         response = self._client.chat.completions.create(
             model=model, messages=messages, **kwargs

@@ -76,7 +76,7 @@ class TestRunReporter:
     def test_gated_actions_percentage(self, bus, guard, tracer):
         populate(bus, guard, tracer)
         report = RunReporter(bus, tracer).summarize(guard=guard)
-        # 2 decisiones de política, 1 gated (REQUIRE_APPROVAL) -> 50%
+        # 2 policy decisions, 1 gated (REQUIRE_APPROVAL) -> 50%
         assert report["governance"]["gated_percentage"] == pytest.approx(50.0)
 
     def test_gated_percentage_without_decisions(self, bus, guard, tracer):

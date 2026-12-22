@@ -129,29 +129,29 @@ class RiskClassifier:
             or declared_reversible is False
         )
         if irreversible:
-            reasons.append("acción irreversible o declarada irreversible")
+            reasons.append("action is irreversible or declared irreversible")
             blast_radius += 3
 
         # Production blast radius.
         if any(marker in target_l for marker in _PROD_MARKERS):
-            reasons.append(f"target apunta a producción: {target!r}")
+            reasons.append(f"target points to production: {target!r}")
             blast_radius += 3
 
         # Side effects widen the radius; read-only actions keep it minimal.
         if action_type in _SIDE_EFFECT_ACTIONS:
-            reasons.append("acción con efectos secundarios")
+            reasons.append("action with side effects")
             blast_radius += 1
         elif action_type in _READ_ACTIONS:
-            reasons.append("acción de solo lectura")
+            reasons.append("read-only action")
         else:
-            reasons.append(f"tipo de acción desconocido ({action_type!r}): "
-                           "fail-closed, se trata como con efectos")
+            reasons.append(f"unknown action type ({action_type!r}): "
+                           "fail-closed, treated as having side effects")
             blast_radius += 2
 
         # External network side effects (posts to the internet).
         if action_type in ("http_post", "publish", "send_email", "post") \
                 and not any(m in target_l for m in ("localhost", "127.0.0.1")):
-            reasons.append("efecto externo por red")
+            reasons.append("external effect over the network")
             blast_radius += 2
 
         if irreversible:

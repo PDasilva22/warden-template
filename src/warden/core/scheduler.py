@@ -1,26 +1,26 @@
-"""Scheduler: reparto gobernado de tareas entre agents.
+"""Scheduler: governed distribution of tasks among agents.
 
-Ideas destiladas (no copiada):
-- UN solo ledger de presupuesto por sesión de scheduling. El bug fundador
-  de TokenOps era permitir contadores locales por worker: dos procesos
-  gastaban entonces 2x el cap sin que nadie se enterara. Aquí el
-  check-and-consume es atómico sobre un único BudgetGuard compartido, así
-  que rebasar el cap es imposible por construcción.
-- Concurrencia acotada: como máximo `max_concurrency` tareas vivas a la
-  vez (ThreadPoolExecutor con ese número de workers).
-- Fused writes: las acciones con effect 'write' NUNCA son concurrentes
-  entre sí. Un write lock global serializa el carril de writes; los reads
-  (research/lectura) se paralelizan dentro del límite de concurrencia.
-- Fail-closed en el despacho: si el ledger ya está rebasado, las tareas
-  pendientes no se ejecutan y quedan marcadas 'budget_exhausted' con su
-  razón — en vez de seguir gastando "por si acaso".
-- Los errores de un worker no matan el lote: se capturan y aparecen en el
-  outcome de esa tarea ('error'), visibles para el llamador.
+Distilled ideas (not copied):
+- A SINGLE budget ledger per scheduling session. The founding bug of
+  TokenOps was allowing local counters per worker: two processes would then
+  spend 2x the cap without anyone noticing. Here check-and-consume is atomic
+  over one shared BudgetGuard, so exceeding the cap is impossible by
+  construction.
+- Bounded concurrency: at most `max_concurrency` tasks alive at once
+  (ThreadPoolExecutor with that many workers).
+- Fused writes: actions with the 'write' effect are NEVER concurrent with
+  each other. A global write lock serializes the write lane; reads
+  (research/reading) run in parallel within the concurrency limit.
+- Fail-closed dispatch: if the ledger is already over the cap, pending tasks
+  are not executed and are marked 'budget_exhausted' with their reason —
+  instead of spending on "just in case".
+- A worker's errors do not kill the batch: they are caught and show up in
+  that task's outcome ('error'), visible to the caller.
 
-Un task es "write" cuando su contrato permite el efecto 'write'; el resto
-se tratan como reads paralelizables. La gobernanza por acción (policy,
-contrato, budget fino) vive en el GovernedRunner; el scheduler gobierna el
-REPARTO: concurrencia, ledger único y serialización de writes.
+A task is a "write" when its contract allows the 'write' effect; the rest
+are treated as parallelizable reads. Per-action governance (policy,
+contract, fine-grained budget) lives in GovernedRunner; the scheduler governs
+the DISTRIBUTION: concurrency, single ledger and serialized writes.
 """
 
 from __future__ import annotations
@@ -33,13 +33,13 @@ from typing import Any, Callable
 from warden.core.contracts import Contract
 from warden.governance.budget import BudgetGuard
 
-#: Efecto que convierte una tarea en "write" (carril serializado).
+#: Effect that turns a task into a "write" (serialized lane).
 WRITE_EFFECT = "write"
 
 
 @dataclass
 class TaskSpec:
-    """Una unidad de trabajo asignable: id, contrato que la gobierna y agent."""
+    """An assignable unit of work: id, the contract governing it, and agent."""
 
     id: str
     contract: Contract
@@ -56,18 +56,18 @@ class TaskSpec:
 
 @dataclass
 class Assignment:
-    """Plan de reparto: a qué agent va cada tarea, en qué oleada y carril."""
+    """Distribution plan: which agent gets each task, in which wave and lane."""
 
     task_id: str
     agent_id: str
     wave: int
     lane: str  # "read" | "write"
-    exclusive: bool  # True en writes: nunca concurrentes entre sí
+    exclusive: bool  # True for writes: never concurrent with each other
 
 
 @dataclass
 class TaskOutcome:
-    """Resultado de ejecutar una tarea: completed | error | budget_exhausted."""
+    """Result of executing a task: completed | error | budget_exhausted."""
 
     task_id: str
     agent_id: str
@@ -79,7 +79,7 @@ class TaskOutcome:
 
 @dataclass
 class ScheduleReport:
-    """Reporte de assign(): el plan completo y (si hubo executor) los outcomes."""
+    """Report of assign(): the full plan and (if there was an executor) the outcomes."""
 
     assignments: list[Assignment]
     outcomes: list[TaskOutcome] = field(default_factory=list)
@@ -90,12 +90,12 @@ class ScheduleReport:
 
 
 class SharedLedger:
-    """Ledger único: check-and-consume atómico sobre UN BudgetGuard.
+    """Single ledger: atomic check-and-consume over ONE BudgetGuard.
 
-    Todos los workers consumen del mismo guard bajo un lock. La operación
-    es "todo o nada": si el consumo conjunto rebasaría el cap, se rechaza
-    sin cargar nada. Dos workers nunca pueden gastar 2x el cap porque no
-    existe un segundo contador donde gastar.
+    All workers consume from the same guard under a lock. The operation is
+    all or nothing: if the combined consumption would exceed the cap, it is
+    refused and nothing is charged. Two workers can never spend 2x the cap
+    because there is no second counter to spend from.
     """
 
     def __init__(self, guard: BudgetGuard):
@@ -103,7 +103,7 @@ class SharedLedger:
         self._lock = threading.Lock()
 
     def try_consume(self, usd: float = 0.0, steps: int = 0) -> bool:
-        """Consume atómicamente solo si el total seguiría dentro del cap."""
+        """Consume atomically, only if the total would stay within the cap."""
         if usd < 0 or steps < 0:
             raise ValueError("consumption must be non-negative")
         with self._lock:
@@ -116,23 +116,23 @@ class SharedLedger:
             return True
 
     def peek(self) -> tuple[bool, str]:
-        """Estado actual del cap sin consume: (dentro_del_cap, razón)."""
+        """Current state of the cap without consuming: (within_cap, reason)."""
         with self._lock:
             return self.guard.check()
 
 
 class Scheduler:
-    """Asigna y ejecuta tareas respetando concurrencia, presupuesto y writes.
+    """Assigns and executes tasks respecting concurrency, budget and writes.
 
-    Uso::
+    Usage::
 
         sched = Scheduler(max_concurrency=4, budget_guard=guard)
-        report = sched.assign(tasks, executor=my_executor)  # ejecuta
-        report = sched.assign(tasks)                        # solo plan
+        report = sched.assign(tasks, executor=my_executor)  # executes
+        report = sched.assign(tasks)                        # plan only
 
-    El `executor` es un callable ``(task: TaskSpec, ledger: SharedLedger) -> Any``:
-    recibe la tarea y el ledger compartido para consumir presupuesto de
-    forma atómica. Su valor de retorno queda en ``TaskOutcome.output``.
+    The `executor` is a callable ``(task: TaskSpec, ledger: SharedLedger) -> Any``:
+    it receives the task and the shared ledger to consume budget atomically.
+    Its return value is kept in ``TaskOutcome.output``.
     """
 
     def __init__(self, max_concurrency: int, budget_guard: BudgetGuard):
@@ -141,11 +141,11 @@ class Scheduler:
         self.max_concurrency = max_concurrency
         self.ledger = SharedLedger(budget_guard)
 
-    # -- planificación ------------------------------------------------------
+    # -- planning -----------------------------------------------------------
 
     def plan(self, tasks: list[TaskSpec]) -> list[Assignment]:
-        """Plan determinista: reads en oleadas de <= max_concurrency; writes
-        cada uno en su propia wave exclusiva (nunca concurrentes)."""
+        """Deterministic plan: reads in waves of <= max_concurrency; each write
+        in its own exclusive wave (never concurrent)."""
         reads = [t for t in tasks if not self._is_write(t)]
         writes = [t for t in tasks if self._is_write(t)]
         assignments: list[Assignment] = []
@@ -169,17 +169,17 @@ class Scheduler:
     def _is_write(task: TaskSpec) -> bool:
         return task.contract.allows_effect(WRITE_EFFECT)
 
-    # -- ejecución -----------------------------------------------------------
+    # -- execution -----------------------------------------------------------
 
     def execute(
         self,
         tasks: list[TaskSpec],
         executor: Callable[[TaskSpec, SharedLedger], Any],
     ) -> list[TaskOutcome]:
-        """Ejecuta las tareas con el pool acotado, el write lock y el ledger.
+        """Execute the tasks with the bounded pool, the write lock and the ledger.
 
-        Fail-closed: antes de despachar cada tarea se chequea el cap; si ya
-        está rebasado, la tarea queda 'budget_exhausted' sin ejecutarse.
+        Fail-closed: the cap is checked before dispatching each task; if it
+        is already exceeded, the task is marked 'budget_exhausted' and not run.
         """
         tasks = list(tasks)
         outcomes: list[TaskOutcome] = []
@@ -191,7 +191,7 @@ class Scheduler:
             lane = lane_of[task.id]
             allowed, reason = self.ledger.peek()
             if not allowed:
-                # Fail-closed: no se despacha nada con el cap rebasado.
+                # Fail-closed: nothing is dispatched once the cap is exceeded.
                 with outcomes_lock:
                     outcomes.append(TaskOutcome(
                         task_id=task.id, agent_id=task.agent_id,
@@ -200,7 +200,7 @@ class Scheduler:
                 return
             try:
                 if lane == "write":
-                    # Fused writes: el carril de writes es exclusivo global.
+                    # Fused writes: the write lane is globally exclusive.
                     with write_lock:
                         output = executor(task, self.ledger)
                 else:
@@ -222,19 +222,19 @@ class Scheduler:
         with ThreadPoolExecutor(max_workers=self.max_concurrency) as pool:
             futures = [pool.submit(run_task, t) for t in tasks]
             for fut in futures:
-                fut.result()  # run_task nunca lanza; esto solo espera
+                fut.result()  # run_task never raises; this only waits
         outcomes.sort(key=lambda o: order[o.task_id])
         return outcomes
 
-    # -- API pública ----------------------------------------------------------
+    # -- public API -----------------------------------------------------------
 
     def assign(
         self,
         tasks: list[TaskSpec],
         executor: Callable[[TaskSpec, SharedLedger], Any] | None = None,
     ) -> ScheduleReport:
-        """Asigna tareas a agents. Sin executor devuelve solo el plan; con
-        executor además las ejecuta gobernarizadas y devuelve los outcomes."""
+        """Assign tasks to agents. Without an executor it returns only the plan;
+        with one it also executes them under governance and returns the outcomes."""
         tasks = list(tasks)
         assignments = self.plan(tasks)
         outcomes = self.execute(tasks, executor) if executor is not None else []

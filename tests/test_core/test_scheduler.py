@@ -1,11 +1,11 @@
-"""Tests del Scheduler: concurrencia acotada, ledger compartido y fused writes.
+"""Tests for the Scheduler: bounded concurrency, shared ledger, fused writes.
 
-El scheduler reparte tasks entre agents respetando:
-- max_concurrency real (nunca más de N tareas vivas a la vez)
-- UN solo ledger de presupuesto: dos workers no pueden gastar 2x el cap
-  (el bug fundador de TokenOps eran contadores locales por worker)
-- fused writes: las acciones con effect 'write' nunca son concurrentes
-- fail-closed: si el presupuesto se agota, lo pendiente no se despacha
+The scheduler distributes tasks among agents respecting:
+- real max_concurrency (never more than N tasks alive at once)
+- a SINGLE budget ledger: two workers cannot spend 2x the cap (the founding
+  bug of TokenOps was local counters per worker)
+- fused writes: actions with the 'write' effect are never concurrent
+- fail-closed: once the budget runs out, pending work is not dispatched
 """
 
 import threading
@@ -28,19 +28,19 @@ from warden.governance.budget import BudgetGuard, PriceBook
 
 def read_contract():
     return Contract(
-        purpose="investigar", scope="lectura",
+        purpose="research", scope="reading",
         allowed_effects=["read"], forbidden_effects=["write", "delete"],
         budget_usd=5.0, budget_steps=50, timeout_seconds=60,
-        tools=["read_file"], success_criteria=["hecho"],
+        tools=["read_file"], success_criteria=["finished"],
     )
 
 
 def write_contract():
     return Contract(
-        purpose="persistir resultados", scope="escritura",
+        purpose="persist results", scope="writing",
         allowed_effects=["write"], forbidden_effects=[],
         budget_usd=5.0, budget_steps=50, timeout_seconds=60,
-        tools=["write_file"], success_criteria=["hecho"],
+        tools=["write_file"], success_criteria=["finished"],
     )
 
 
@@ -108,7 +108,7 @@ class TestPlan:
         tasks = make_tasks(4, contract=write_contract(), prefix="w")
         assignments = sched.plan(tasks)
         write_waves = [a.wave for a in assignments if a.lane == "write"]
-        # cada write en su propia wave: nunca dos a la vez
+        # each write in its own wave: never two at once
         assert len(set(write_waves)) == 4
 
 
@@ -123,7 +123,7 @@ class TestSharedLedger:
 
         report = sched.assign(tasks, executor=executor)
         assert all(o.status == "completed" for o in report.outcomes)
-        # un worker gastó 0.8; el segundo fue rechazado: nunca 1.6
+        # one worker spent 0.8; the second was refused: never 1.6
         assert guard.consumed_usd == pytest.approx(0.8)
         outputs = sorted(o.output for o in report.outcomes)
         assert outputs == [False, True]
@@ -170,7 +170,7 @@ class TestConcurrency:
         assert len(report.outcomes) == 6
         assert all(o.status == "completed" for o in report.outcomes)
         assert max_active <= 2
-        assert max_active >= 2  # el paralelismo ocurrió de verdad
+        assert max_active >= 2  # the parallelism really happened
 
     def test_write_tasks_serialized(self, guard):
         sched = Scheduler(max_concurrency=4, budget_guard=guard)
@@ -191,7 +191,7 @@ class TestConcurrency:
 
         report = sched.assign(tasks, executor=executor)
         assert all(o.status == "completed" for o in report.outcomes)
-        # fused writes: nunca dos writes a la vez, aunque haya 4 workers
+        # fused writes: never two writes at once, even with 4 workers
         assert max_active_writes == 1
 
     def test_reads_and_writes_both_complete(self, guard):
@@ -261,7 +261,7 @@ class TestAssign:
         tasks = make_tasks(5)
 
         def executor(task, ledger):
-            time.sleep(0.01 * (5 - int(task.id[1:])))  # orden inverso de llegada
+            time.sleep(0.01 * (5 - int(task.id[1:])))  # reverse order of arrival
             return task.id
 
         report = sched.assign(tasks, executor=executor)

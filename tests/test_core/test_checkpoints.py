@@ -1,10 +1,10 @@
-"""Tests de Shadow checkpoints: snapshot físico, rewind exacto, symlinks.
+"""Tests for shadow checkpoints: physical snapshot, exact rewind, symlinks.
 
-Diseño probado aquí:
-- snapshot: copia física del árbol excluyendo .git y el almacén interno
-- rewind: restaura el árbol exacto Y elimina archivos creados después
-- symlinks respetados: se copian como symlinks, nunca se siguen
-- list(): nombres de checkpoints disponibles
+Design covered here:
+- snapshot: physical copy of the tree, excluding .git and the internal store
+- rewind: restores the exact tree AND removes files created afterwards
+- symlinks respected: copied as symlinks, never followed
+- list(): names of the available checkpoints
 """
 
 import os
@@ -22,7 +22,7 @@ from warden.core.checkpoints import (
 
 @pytest.fixture
 def tree(tmp_path):
-    """Árbol de trabajo simple con subdirectorios y un archivo."""
+    """Simple working tree with subdirectories and a file."""
     root = tmp_path / "work"
     (root / "src").mkdir(parents=True)
     (root / "src" / "main.py").write_text("print('v1')")
@@ -60,7 +60,7 @@ class TestSnapshot:
     def test_snapshot_excludes_store_dir(self, ckpt, tree):
         ckpt.snapshot("first")
         info = ckpt.snapshot("second")
-        # el segundo snapshot no copia el almacén (ni el primero dentro)
+        # the second snapshot does not copy the store (nor the first one inside it)
         assert not (ckpt.store_dir / "second" / ckpt.store_dir.name).exists()
         assert not any(p.startswith(ckpt.store_dir.name) for p in info.paths)
 
@@ -116,7 +116,7 @@ class TestRewind:
         ckpt.snapshot("base")
         (tree / "src" / "extra.py").write_text("x")
         ckpt.rewind("base")
-        # .git nunca se toca: ni se copia ni se borra
+        # .git is never touched: neither copied nor deleted
         assert (tree / ".git" / "config").exists()
 
     def test_rewind_unknown_checkpoint_raises(self, ckpt):
@@ -137,7 +137,7 @@ class TestRewind:
         (tree / "src" / "main.py").write_text("v3")
         ckpt.rewind("v1")
         assert (tree / "src" / "main.py").read_text() == "print('v1')"
-        # el checkpoint v2 sigue disponible
+        # checkpoint v2 is still available
         assert "v2" in ckpt.list()
 
 
@@ -150,7 +150,7 @@ class TestSymlinks:
         stored_link = ckpt.store_dir / "withlink" / "link.txt"
         assert stored_link.is_symlink()
         assert os.readlink(stored_link) == str(outside)
-        # el contenido de afuera NO se copió dentro del snapshot
+        # the outside content was NOT copied into the snapshot
         assert not (ckpt.store_dir / "withlink" / "outside.txt").exists()
 
     def test_symlink_survives_rewind(self, ckpt, tree):
@@ -184,6 +184,6 @@ class TestList:
 
     def test_list_excludes_non_checkpoint_files(self, ckpt, tree):
         ckpt.snapshot("real")
-        # basura dentro del store no debe aparecer como checkpoint
+        # junk inside the store must not show up as a checkpoint
         (ckpt.store_dir / "not-a-checkpoint.txt").write_text("x")
         assert ckpt.list() == ["real"]

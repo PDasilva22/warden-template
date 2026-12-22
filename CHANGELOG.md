@@ -32,4 +32,3 @@ First release.
 - A hash chain does not reveal a changed or truncated tail unless you keep the last hash elsewhere.
 - The sandbox module is a policy layer, not isolation.
 - The runner does not enforce a contract's `scope`, `timeout_seconds`, `success_criteria` or `approval_required`.
-- Many docstrings and some messages are still in Spanish.

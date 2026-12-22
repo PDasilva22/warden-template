@@ -16,7 +16,7 @@ from warden.core.bus import EventBus
 
 
 def _sleep_script(seconds: float, output: str = "done") -> list[str]:
-    """Devuelve el comando que lanza un proceso que duerme 'seconds' segundos."""
+    """Return the command that starts a process sleeping for 'seconds' seconds."""
     return [
         sys.executable,
         "-c",
@@ -49,12 +49,12 @@ class TestNightReport:
     def test_to_text_shows_alerts(self):
         r = NightReport(
             task_results=[],
-            drift_alerts=[DriftAlert("loop", "repetitivo")],
+            drift_alerts=[DriftAlert("loop", "repetitive")],
             duration=0.0,
         )
         rtext = r.to_text()
         assert "loop" in rtext.lower()
-        assert "repetitivo" in rtext.lower()
+        assert "repetitive" in rtext.lower()
 
 
 class TestDriftObserver:
@@ -66,10 +66,10 @@ class TestDriftObserver:
             assert alerts == []
 
     def test_loop_detected(self):
-        """El mismo (actor, type, payload) repetido loop_threshold veces = drift."""
+        """The same (actor, type, payload) repeated loop_threshold times = drift."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
-            # 4 eventos idénticos (umbral=3): al cuarto se detecta loop.
+            # 4 identical events (threshold=3): the loop is detected by the fourth.
             for i in range(4):
                 bus.publish(actor="bot", type="tool.run", payload={"cmd": "ls"})
             obs = DriftObserver(bus=bus, loop_threshold=3, stall_seconds=0.1)
@@ -77,21 +77,21 @@ class TestDriftObserver:
             assert any(a.kind == "loop" for a in alerts)
 
     def test_stall_detected(self):
-        """Si no hay eventos nuevos por stall_seconds, se reporta stall."""
+        """If there are no new events for stall_seconds, a stall is reported."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
             bus.publish(actor="init", type="run.start", payload={})
-            # Esperamos más de stall_seconds sin nuevos eventos.
+            # Wait longer than stall_seconds without new events.
             obs = DriftObserver(bus=bus, loop_threshold=10, stall_seconds=0.05)
-            time.sleep(0.1)  # más que stall_seconds
+            time.sleep(0.1)  # longer than stall_seconds
             alerts = obs.poll()
             assert any(a.kind == "stall" for a in alerts)
 
     def test_spend_without_progress(self):
-        """Eventos de gasto sin eventos de progreso = drift."""
+        """Spend events without progress events = drift."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
-            # Gasto pero sin progreso
+            # Spending but no progress
             for i in range(5):
                 bus.publish(
                     actor="guard",
@@ -103,17 +103,17 @@ class TestDriftObserver:
             assert any(a.kind == "spend_without_progress" for a in alerts)
 
     def test_alert_is_dataclass(self):
-        alert = DriftAlert(kind="loop", details="repetitivo")
+        alert = DriftAlert(kind="loop", details="repetitive")
         assert alert.kind == "loop"
-        assert alert.details == "repetitivo"
+        assert alert.details == "repetitive"
 
 
 class TestNightSprint:
     def test_quick_tasks_complete(self):
-        """Tareas cortas completan con returncode 0."""
+        """Short tasks finish with returncode 0."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
-            # Tareas que ejecutan sys.exit(0) casi instantáneamente.
+            # Tasks that run sys.exit(0) almost instantly.
             tasks = [
                 {"name": "quick-1", "command": [sys.executable, "-c", "exit(0)"]},
                 {"name": "quick-2", "command": [sys.executable, "-c", "exit(0)"]},
@@ -127,7 +127,7 @@ class TestNightSprint:
                 assert tr["timeout"] is False
 
     def test_timeout_detected(self):
-        """Tarea que duerme más que el timeout genera un resultado con timeout=True."""
+        """A task that sleeps past the timeout yields a result with timeout=True."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
             tasks = [{"name": "slow", "command": _sleep_script(3.0)}]
@@ -138,7 +138,7 @@ class TestNightSprint:
             assert slow_result[0]["timeout"] is True
 
     def test_single_task(self):
-        """Un solo task debe reportarse correctamente."""
+        """A single task must be reported correctly."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
             tasks = [{"name": "solo", "command": [sys.executable, "-c", "print('ok')"]}]
@@ -147,7 +147,7 @@ class TestNightSprint:
             assert len(report.task_results) == 1
 
     def test_empty_tasks(self):
-        """Sin tareas → report vacío, duración ~0."""
+        """No tasks → empty report, duration ~0."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
             runner = NightSprint(tasks=[], bus=bus, timeout=10, poll_interval=0.02)
@@ -155,7 +155,7 @@ class TestNightSprint:
             assert len(report.task_results) == 0
 
     def test_report_is_text(self):
-        """NightReport.to_text() devuelve texto legible."""
+        """NightReport.to_text() returns readable text."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=tmp + "/bus.jsonl")
             tasks = [{"name": "t1", "command": [sys.executable, "-c", "exit(0)"]}]

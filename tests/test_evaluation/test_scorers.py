@@ -1,4 +1,4 @@
-"""Tests para warden.evaluation.scorers: environment-aware scorers + aggregate."""
+"""Tests for warden.evaluation.scorers: environment-aware scorers + aggregate."""
 
 import sys
 
@@ -29,21 +29,21 @@ class TestScoredResult:
 
 class TestExactMatchScorer:
     def test_exact_match_scores_one(self):
-        scorer = ExactMatchScorer(expected="hola mundo")
-        result = scorer.score("hola mundo")
+        scorer = ExactMatchScorer(expected="hello world")
+        result = scorer.score("hello world")
         assert result.score == 1.0
 
     def test_whitespace_normalized(self):
-        scorer = ExactMatchScorer(expected="hola mundo")
-        assert scorer.score("  hola   mundo\n").score == 1.0
+        scorer = ExactMatchScorer(expected="hello world")
+        assert scorer.score("  hello   world\n").score == 1.0
 
     def test_case_insensitive_option(self):
-        scorer = ExactMatchScorer(expected="Hola", case_sensitive=False)
-        assert scorer.score("hola").score == 1.0
+        scorer = ExactMatchScorer(expected="Hello", case_sensitive=False)
+        assert scorer.score("hello").score == 1.0
 
     def test_mismatch_scores_zero(self):
-        scorer = ExactMatchScorer(expected="hola")
-        result = scorer.score("adiós")
+        scorer = ExactMatchScorer(expected="hello")
+        result = scorer.score("goodbye")
         assert result.score == 0.0
 
     def test_scorer_name(self):
@@ -73,7 +73,7 @@ class TestTestPassScorer:
         assert "7" in result.detail
 
     def test_missing_command_scores_zero(self):
-        """Comando inexistente: fail-closed, score 0 (no excepción)."""
+        """Nonexistent command: fail-closed, score 0 (no exception)."""
         scorer = TestPassScorer(command=["/nonexistent/binary/xyz"])
         result = scorer.score(None)
         assert result.score == 0.0
@@ -119,7 +119,7 @@ class TestStateChangeScorer:
         assert scorer.score(subject).score == 0.0
 
     def test_subject_without_after_uses_subject(self):
-        """Si el subject no trae 'after', se usa el propio dict."""
+        """If the subject has no 'after' key, the dict itself is used."""
         scorer = StateChangeScorer(expected_changes={"status": "DONE"})
         assert scorer.score({"status": "DONE"}).score == 1.0
 
@@ -147,7 +147,7 @@ class TestAggregate:
         assert stats.stderr == pytest.approx(0.0)
 
     def test_deterministic_with_seed(self):
-        """El bootstrap usa semilla fija por defecto: resultados reproducibles."""
+        """The bootstrap uses a fixed seed by default: reproducible results."""
         values = [1.0, 0.0, 1.0, 0.5, 0.25]
         a = aggregate(values)
         b = aggregate(values)

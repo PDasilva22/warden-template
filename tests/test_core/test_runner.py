@@ -1,10 +1,10 @@
-"""Tests del GovernedRunner: el corazón que integra policy + budget + bus + audit.
+"""Tests for GovernedRunner: the heart that ties policy + budget + bus + audit.
 
-Cada acción del agente atraviesa las mismas puertas fail-closed, en orden:
-política -> presupuesto -> contrato -> ejecución. El bus registra
-action.started / action.completed / action.failed, y el detector de stuck
-corta el run ante rachas de fallos consecutivos o ratio alto de fallo en
-ventana deslizante. Las detenciones gobernadas se propagan: nunca se tragan.
+Every agent action goes through the same fail-closed gates, in order:
+policy -> budget -> contract -> execution. The bus records
+action.started / action.completed / action.failed, and the stuck detector
+stops the run on streaks of consecutive failures or a high failure ratio in
+a sliding window. Governed stops propagate: they are never swallowed.
 """
 
 import pytest
@@ -25,10 +25,10 @@ from warden.governance.budget import BudgetExceeded, BudgetGuard, PriceBook
 
 
 class ScriptedAgent:
-    """Agente de prueba: emite una secuencia fija de acciones.
+    """Test agent: emits a fixed sequence of actions.
 
-    `fail_tools` fuerza excepciones en execute() para probar la contabilidad
-    de fallos y el detector de stuck; `step_error` hace fallar step().
+    `fail_tools` forces exceptions in execute() to exercise failure
+    accounting and the stuck detector; `step_error` makes step() fail.
     """
 
     def __init__(self, actions, fail_tools=(), step_error=None):
@@ -56,15 +56,15 @@ class ScriptedAgent:
 
 def make_contract(**overrides):
     fields = dict(
-        purpose="investigar un tema",
-        scope="solo lectura dentro del repo",
+        purpose="research a topic",
+        scope="read-only inside the repo",
         allowed_effects=["read"],
         forbidden_effects=["delete", "network"],
         budget_usd=10.0,
         budget_steps=100,
         timeout_seconds=60,
         tools=["read_file", "search", "summarize"],
-        success_criteria=["informe generado"],
+        success_criteria=["report generated"],
     )
     fields.update(overrides)
     return Contract(**fields)
@@ -151,7 +151,7 @@ class TestHappyPath:
 
 class TestPolicyGate:
     def test_default_deny_raises_policy_denied(self, bus, budget, contract):
-        engine = PolicyEngine(default_action=Action.DENY)  # sin reglas: todo DENY
+        engine = PolicyEngine(default_action=Action.DENY)  # no rules: everything is DENY
         runner = GovernedRunner(engine, budget, bus)
         agent = ScriptedAgent([act("read_file")])
         with pytest.raises(PolicyDeniedAction):
@@ -223,7 +223,7 @@ class TestBudgetGate:
         ])
         with pytest.raises(BudgetExceeded):
             runner.run(agent, small)
-        # las dos primeras pasaron; la tercera fue cortada por el contrato
+        # the first two passed; the third was stopped by the contract
         assert agent.executed == ["read_file", "search"]
 
     def test_contract_budget_violation_at_end_raises(self, budget, bus):
@@ -263,11 +263,11 @@ class TestContractGate:
 
 class TestStuckDetection:
     def test_consecutive_failures_raise_stuck(self, policy, budget, bus, contract):
-        runner = GovernedRunner(policy, budget, bus)  # defaults: racha de 5
+        runner = GovernedRunner(policy, budget, bus)  # defaults: streak of 5
         agent = ScriptedAgent([act("read_file")] * 6, fail_tools={"read_file"})
         with pytest.raises(StuckRunError):
             runner.run(agent, contract)
-        assert len(agent.executed) == 5  # el 6º nunca se ejecuta
+        assert len(agent.executed) == 5  # the 6th never executes
         assert len(bus.events("action.failed")) == 5
 
     def test_failure_ratio_window_raises(self, policy, budget, bus, contract):
@@ -279,7 +279,7 @@ class TestStuckDetection:
             act("read_file"), act("read_file"), act("search"),
             act("read_file"), act("read_file"),
         ])
-        # F F S F F -> 4/5 = 0.8 en la ventana llena
+        # F F S F F -> 4/5 = 0.8 in the full window
         agent.fail_tools = {"read_file"}
         with pytest.raises(StuckRunError):
             runner.run(agent, contract)

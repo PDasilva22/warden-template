@@ -1,4 +1,4 @@
-"""Tests del parser de comandos consciente de sintaxis."""
+"""Tests for the syntax-aware command parser."""
 
 import pytest
 
@@ -30,17 +30,17 @@ class TestSimpleCommands:
 
 class TestQuotes:
     def test_single_quotes_are_literal(self):
-        pc = parse_command("echo 'hola mundo'")
-        assert pc.args == ["hola mundo"]
+        pc = parse_command("echo 'hello world'")
+        assert pc.args == ["hello world"]
 
     def test_double_quotes_group(self):
-        pc = parse_command('echo "hola mundo"')
-        assert pc.args == ["hola mundo"]
+        pc = parse_command('echo "hello world"')
+        assert pc.args == ["hello world"]
 
     def test_single_quote_blocks_substitution(self):
         pc = parse_command("echo '$(date)'")
         assert pc.substitutions == []
-        assert pc.args == ["$(date)"]  # literal, dentro de comillas simples
+        assert pc.args == ["$(date)"]  # literal, inside single quotes
 
     def test_double_quote_allows_substitution(self):
         pc = parse_command('echo "$(date)"')
@@ -150,10 +150,10 @@ class TestFailClosed:
     @pytest.mark.parametrize(
         "cmd",
         [
-            "echo 'abc",          # comilla simple sin cerrar
-            'echo "abc',          # comilla doble sin cerrar
-            "echo $(date",        # sustitución sin cerrar
-            "echo `date",         # backtick sin cerrar
+            "echo 'abc",          # unclosed single quote
+            'echo "abc',          # unclosed double quote
+            "echo $(date",        # unclosed substitution
+            "echo `date",         # unclosed backtick
         ],
     )
     def test_unterminated_constructs(self, cmd):
@@ -163,10 +163,10 @@ class TestFailClosed:
     @pytest.mark.parametrize(
         "cmd",
         [
-            "ls; rm -rf /",       # encadenamiento con ;
-            "a && b",             # AND lógico
-            "a || b",             # OR lógico
-            "(subshell)",         # paréntesis sueltos
+            "ls; rm -rf /",       # chaining with ;
+            "a && b",             # logical AND
+            "a || b",             # logical OR
+            "(subshell)",         # stray parentheses
         ],
     )
     def test_unsupported_operators(self, cmd):

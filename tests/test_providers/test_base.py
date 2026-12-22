@@ -8,9 +8,9 @@ from warden.providers.base import BaseProvider, ProviderResult
 class TestProviderResult:
     def test_fields_and_defaults(self):
         r = ProviderResult(
-            content="hola", input_tokens=10, output_tokens=5, model="m1"
+            content="hello", input_tokens=10, output_tokens=5, model="m1"
         )
-        assert r.content == "hola"
+        assert r.content == "hello"
         assert r.input_tokens == 10
         assert r.output_tokens == 5
         assert r.model == "m1"

@@ -58,8 +58,8 @@ class TestRiskClassifier:
         assert assessment.level == RiskLevel.HIGH
 
     def test_classification_ignores_model_confidence(self):
-        # El riesgo NO depende de la confianza declarada por el modelo:
-        # la misma acción con o sin confidence debe clasificar igual.
+        # Risk does NOT depend on the confidence the model declares:
+        # the same action with or without confidence must classify the same.
         base = self.classifier.classify("write_file", "write_file", "/w/x", {})
         with_confidence = self.classifier.classify(
             "write_file", "write_file", "/w/x",

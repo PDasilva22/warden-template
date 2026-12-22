@@ -17,7 +17,7 @@ from warden.governance.budget import BudgetGuard
 
 
 class _DummyAgent(BaseAgent):
-    """Agente ficticio que retorna un resultado predefinido."""
+    """Fake agent that returns a predefined result."""
 
     def __init__(self, result: AgentResult, should_fail: bool = False) -> None:
         self.result = result
@@ -27,7 +27,7 @@ class _DummyAgent(BaseAgent):
     def run(self, contract, context):
         self.call_count += 1
         if self._should_fail:
-            raise RuntimeError("fallo simulado")
+            raise RuntimeError("simulated failure")
         return self.result
 
 
@@ -42,7 +42,7 @@ class TestSpawnParams:
 
 class TestSpawnRefused:
     def test_message(self):
-        msg = "sin presupuesto"
+        msg = "no budget"
         err = SpawnRefused(msg)
         assert str(err) == msg
 
@@ -77,28 +77,28 @@ class TestOrchestrator:
         assert r.attempts == 1
 
     def test_spawn_refused_budget_insufficient(self):
-        """fail-closed: si el presupuesto del padre no alcanza, spawn se niega."""
+        """fail-closed: if the parent's budget is not enough, spawn is refused."""
         guard = BudgetGuard(max_usd=0.2, max_steps=10)
         orch = self._make_orchestrator(guard)
         agent = _DummyAgent(
             AgentResult(success=True, output="ok", metrics={})
         )
-        # Pedimos 5 USD cuando el padre solo tiene 0.2
-        with pytest.raises(SpawnRefused, match="(?i)presupuesto insuficiente"):
+        # Ask for 5 USD when the parent only has 0.2
+        with pytest.raises(SpawnRefused, match="(?i)insufficient budget"):
             orch.spawn(agent, SpawnParams(budget_usd=5.0, budget_steps=10))
 
     def test_spawn_refused_depth_exceeded(self):
-        """spawn en profundidad > max_depth (default=3) se niega."""
+        """spawn at depth > max_depth (default=3) is refused."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
         orch = self._make_orchestrator(guard, depth=3)
         agent = _DummyAgent(
             AgentResult(success=True, output="ok", metrics={})
         )
-        with pytest.raises(SpawnRefused, match="(?i)profundidad"):
+        with pytest.raises(SpawnRefused, match="(?i)depth"):
             orch.spawn(agent, SpawnParams(budget_usd=1.0, budget_steps=1))
 
     def test_isolation_child_fails(self):
-        """Fallo del hijo no tumba al padre: captura la excepción."""
+        """A failing child does not bring down the parent: the exception is caught."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
         agent = _DummyAgent(
             AgentResult(success=True, output="ok", metrics={}), should_fail=True
@@ -106,24 +106,24 @@ class TestOrchestrator:
         orch = self._make_orchestrator(guard)
         result = orch.spawn(agent, SpawnParams(budget_usd=0.5, budget_steps=1))
         assert result.success is False
-        assert result.error == "fallo simulado"
+        assert result.error == "simulated failure"
 
     def test_isolation_exception_in_output(self):
-        """Exception en el output del hijo no tumba al padre (atributo no serializable)."""
+        """An exception in the child's output does not bring down the parent."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
 
         class BrokenAgent(BaseAgent):
             def run(self, contract, context):
-                raise ValueError("rotura total")
+                raise ValueError("total breakdown")
 
         agent = BrokenAgent()
         orch = self._make_orchestrator(guard)
         result = orch.spawn(agent, SpawnParams(budget_usd=0.5, budget_steps=1))
         assert result.success is False
-        assert "rotura total" in result.error
+        assert "total breakdown" in result.error
 
     def test_retry_fails_all(self):
-        """Si max_retries=1 y el agente falla siempre, attempts=2 y success=False."""
+        """With max_retries=1 and an agent that always fails, attempts=2 and success=False."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
         agent = _DummyAgent(
             AgentResult(success=True, output="ok", metrics={}), should_fail=True
@@ -131,10 +131,10 @@ class TestOrchestrator:
         orch = self._make_orchestrator(guard)
         result = orch.spawn(agent, SpawnParams(budget_usd=1.0, budget_steps=10, max_retries=1))
         assert result.success is False
-        assert result.attempts == 2  # 1 intento + 1 reintentos
+        assert result.attempts == 2  # 1 attempt + 1 retry
 
     def test_retry_succeeds_enough(self):
-        """Agente que falla una vez, luego succeed: attempts=2, success=True."""
+        """An agent that fails once and then succeeds: attempts=2, success=True."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
 
         class FlakyAgent(BaseAgent):
@@ -154,7 +154,7 @@ class TestOrchestrator:
         assert result.attempts == 2
 
     def test_reservation_released_on_success(self):
-        """Reserva liberada al terminar (guard.consumed_steps no aumenta para reserva no usada)."""
+        """Reservation released at the end (an unused one does not raise consumed_steps)."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
         agent = _DummyAgent(
             AgentResult(success=True, output="ok", metrics={}), should_fail=False
@@ -163,12 +163,12 @@ class TestOrchestrator:
         before_steps = guard.consumed_steps
 
         orch.spawn(agent, SpawnParams(budget_usd=0.5, budget_steps=50))
-        # La reserva se libera: consumed_steps no debería haber aumentado
-        # (solo se registran intentos reales, no la reserva).
+        # The reservation is released: consumed_steps should not have grown
+        # (only real attempts are recorded, not the reservation).
         assert guard.consumed_steps == before_steps
 
     def test_reservation_released_on_failure(self):
-        """Reserva liberada aunque el hijo falle (finally)."""
+        """Reservation released even if the child fails (finally)."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
         agent = _DummyAgent(
             AgentResult(success=True, output="ok", metrics={}), should_fail=True
@@ -176,17 +176,17 @@ class TestOrchestrator:
         orch = self._make_orchestrator(guard)
         before_steps = guard.consumed_steps
         orch.spawn(agent, SpawnParams(budget_usd=0.5, budget_steps=50))
-        # Reserva liberada; consumed_steps = before_steps
+        # Reservation released; consumed_steps = before_steps
         assert guard.consumed_steps == before_steps
 
     def test_max_depth_3_default(self):
-        """Orchestrator por defecto tiene max_depth=3."""
+        """The default Orchestrator has max_depth=3."""
         guard = BudgetGuard(max_usd=10.0, max_steps=100)
         orch = self._make_orchestrator(guard)
         assert orch.max_depth == 3
 
     def test_spawn_injects_bus_event(self):
-        """spawn debe publicar evento de intento en el bus."""
+        """spawn must publish an attempt event on the bus."""
         with tempfile.TemporaryDirectory() as tmp:
             bus = EventBus(run_id="test", path=Path(tmp) / "bus.jsonl")
             guard = BudgetGuard(max_usd=10.0, max_steps=100)

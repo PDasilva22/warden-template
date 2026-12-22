@@ -1,4 +1,4 @@
-"""Tests for OpenAIProvider: lazy SDK import + injectable mock client (sin red)."""
+"""Tests for OpenAIProvider: lazy SDK import + injectable mock client (no network)."""
 
 import sys
 import types
@@ -13,12 +13,12 @@ from warden.providers.openai import MockOpenAIClient, OpenAIProvider
 
 
 def _block_sdk_module(monkeypatch):
-    """Simular que el SDK openai NO está instalado bloqueando el import."""
+    """Simulate that the openai SDK is NOT installed by blocking the import."""
     monkeypatch.setitem(sys.modules, "openai", None)
 
 
 class _FakeResponse:
-    """Respuesta determinista que imita el shape del SDK openai >= 1.0."""
+    """Deterministic response mimicking the shape of the openai SDK >= 1.0."""
 
     def __init__(self, content="hello", prompt_tokens=7, completion_tokens=3):
         self.choices = [
@@ -31,9 +31,9 @@ class _FakeResponse:
 
 class TestLazyImport:
     def test_module_import_does_not_import_sdk(self):
-        """Importar el módulo providers.openai NO debe cargar el SDK openai.
+        """Importing the providers.openai module must NOT load the openai SDK.
 
-        El SDK solo se importa dentro de __init__ (lazy), nunca en la cabecera.
+        The SDK is only imported inside __init__ (lazy), never at the top.
         """
         import inspect
 
@@ -41,7 +41,7 @@ class TestLazyImport:
 
         src = inspect.getsource(mod)
         header = src.split("class ")[0]
-        assert "import openai" not in header, "El SDK debe importarse lazy, no en la cabecera"
+        assert "import openai" not in header, "The SDK must be imported lazily, not at the top"
 
     def test_init_without_sdk_raises_clear_import_error(self, monkeypatch):
         _block_sdk_module(monkeypatch)
@@ -87,11 +87,11 @@ class TestOpenAIProvider:
         assert p.name == "openai"
 
     def test_generate_with_mock_client(self):
-        client = MockOpenAIClient(responses=["hola mundo"], prompt_tokens=11, completion_tokens=4)
+        client = MockOpenAIClient(responses=["hello world"], prompt_tokens=11, completion_tokens=4)
         p = OpenAIProvider(client=client, model="gpt-test")
-        result = p.generate([{"role": "user", "content": "di hola"}])
+        result = p.generate([{"role": "user", "content": "say hello"}])
         assert isinstance(result, ProviderResult)
-        assert result.content == "hola mundo"
+        assert result.content == "hello world"
         assert result.input_tokens == 11
         assert result.output_tokens == 4
         assert result.model == "gpt-test"
@@ -112,7 +112,7 @@ class TestOpenAIProvider:
         client = MockOpenAIClient(responses=["ok"])
         p = OpenAIProvider(client=client)
         result = p.generate([{"role": "user", "content": "x"}])
-        assert result.model  # no vacío
+        assert result.model  # not empty
         assert client.last_call["model"]
 
     def test_price_per_1m_structure(self):
@@ -124,8 +124,8 @@ class TestOpenAIProvider:
         assert prices["output"] > 0
 
     def test_multiple_generates_use_sequential_responses(self):
-        client = MockOpenAIClient(responses=["uno", "dos", "tres"])
+        client = MockOpenAIClient(responses=["one", "two", "three"])
         p = OpenAIProvider(client=client, model="gpt-test")
-        assert p.generate([{"role": "user", "content": "a"}]).content == "uno"
-        assert p.generate([{"role": "user", "content": "b"}]).content == "dos"
-        assert p.generate([{"role": "user", "content": "c"}]).content == "tres"
+        assert p.generate([{"role": "user", "content": "a"}]).content == "one"
+        assert p.generate([{"role": "user", "content": "b"}]).content == "two"
+        assert p.generate([{"role": "user", "content": "c"}]).content == "three"

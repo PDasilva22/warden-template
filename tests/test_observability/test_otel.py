@@ -45,9 +45,9 @@ class TestNoOpProvider:
 
 class TestOTelProviderDegradation:
     def test_degrades_to_noop_when_otel_missing(self, monkeypatch):
-        # opentelemetry puede estar instalado en el entorno (site-packages);
-        # la prueba bloquea la importación (sys.modules[...]=None provoca
-        # ImportError) para verificar el camino de degradación.
+        # opentelemetry may be installed in the environment (site-packages);
+        # the test blocks the import (sys.modules[...]=None causes an
+        # ImportError) to check the degradation path.
         import sys
         monkeypatch.setitem(sys.modules, "opentelemetry", None)
         monkeypatch.setitem(sys.modules, "opentelemetry.trace", None)
@@ -95,8 +95,8 @@ class TestGetProvider:
         assert isinstance(get_provider(), NoOpProvider)
 
     def test_factory_otel_without_package_degrades(self, monkeypatch):
-        # Bloquear opentelemetry para forzar la degradación en este test,
-        # independientemente de si el paquete está en el entorno.
+        # Block opentelemetry to force the degradation in this test,
+        # whether or not the package is in the environment.
         import sys
         monkeypatch.setitem(sys.modules, "opentelemetry", None)
         monkeypatch.setitem(sys.modules, "opentelemetry.trace", None)
@@ -109,8 +109,8 @@ class TestGetProvider:
 
 
 class TestFakeOTelBackend:
-    """Simula opentelemetry instalado para ejercitar el camino feliz
-    sin dependencias reales: el provider debe usarlo en vez de degradar."""
+    """Simulates an installed opentelemetry to exercise the happy path
+    without real dependencies: the provider must use it instead of degrading."""
 
     def _install_fake_otel(self, monkeypatch):
         import sys
@@ -152,14 +152,14 @@ class TestFakeOTelBackend:
         span_id = provider.start_span("agent.step", {"step": 1})
         provider.end_span(span_id, attributes={"ok": True})
         assert calls["started"] == ["agent.step"]
-        # OTel real acumula atributos vía set_attribute antes de end():
-        # el span lleva tanto los de inicio como los de cierre.
+        # Real OTel accumulates attributes via set_attribute before end():
+        # the span carries both the start and the end ones.
         assert calls["ended"] == [("agent.step", {"step": 1, "ok": True})]
 
     def test_backend_failure_falls_back_to_noop(self, monkeypatch):
         import sys
         import types
-        # Backend presente pero que explode al importar: degradeo limpia.
+        # Backend present but blowing up on import: clean degradation.
         fake = types.ModuleType("opentelemetry")
 
         def boom(name):
@@ -173,4 +173,4 @@ class TestFakeOTelBackend:
             warnings.simplefilter("always")
             provider = OTelProvider()
         assert isinstance(provider, NoOpProvider)
-        assert caught  # un warning informa la degradación
+        assert caught  # a warning reports the degradation

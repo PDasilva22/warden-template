@@ -208,10 +208,10 @@ class TestRunnerBehavior:
         assert audit.events(action="SANDBOX_VIOLATION") == []
 
     def test_honest_declaration_present(self):
-        # La declaración honesta debe vivir en el docstring del módulo:
-        # esto NO es una frontera de seguridad contra código hostil.
+        # The honest declaration must live in the module docstring:
+        # this is NOT a security boundary against hostile code.
         import warden.governance.sandbox as mod
-        assert "NO es una frontera de seguridad" in (mod.__doc__ or "")
+        assert "NOT a security boundary" in (mod.__doc__ or "")
 
 
 class TestViolationData:
@@ -225,7 +225,7 @@ class TestViolationData:
         assert v.timestamp > 0
 
     def test_guard_exposed_in_context(self):
-        # run() pasa un SandboxGuard al comando.
+        # run() passes a SandboxGuard to the command.
         runner = SandboxedRunner()
         seen = {}
 

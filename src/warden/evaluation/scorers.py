@@ -1,12 +1,12 @@
-"""Scorers para evaluación de salidas de agentes: environment-aware,
-sin dependencias externas (stdlib-only).
+"""Scorers for evaluating agent output: environment-aware, with no
+external dependencies (stdlib-only).
 
-Scorers que operan en el entorno: ExactMatchScorer (compare strings),
-TestPassScorer (runs a command and checks exit code),
+Scorers that operate on the environment: ExactMatchScorer (compares
+strings), TestPassScorer (runs a command and checks its exit code),
 StateChangeScorer (verifies expected state changes).
 
-aggregate() calcula la media + error estándar bootstrap para un lote
-de scores con resultados determinísticos (semilla fija).
+aggregate() computes the mean + bootstrap standard error of a batch of
+scores, with deterministic results (fixed seed).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Any, Protocol, runtime_checkable
 
 
 class ScoredResult:
-    """Resultado de un scorer individual."""
+    """Result of a single scorer."""
 
     __slots__ = ("scorer", "score", "detail")
 
@@ -31,13 +31,13 @@ class ScoredResult:
 
 @runtime_checkable
 class Scorer(Protocol):
-    """Protocolo para scorers de evaluación.
+    """Protocol for evaluation scorers.
 
     Args:
-        subject: datos a evaluar (str, dict, o None según el scorer).
+        subject: data to evaluate (str, dict, or None depending on the scorer).
 
     Returns:
-        ScoredResult con score en [0.0, 1.0].
+        ScoredResult with a score in [0.0, 1.0].
     """
 
     @property
@@ -47,11 +47,11 @@ class Scorer(Protocol):
 
 
 class ExactMatchScorer:
-    """Compara la salida con el valor esperado (exacto, sin whitespace).
+    """Compares the output with the expected value (exact, whitespace-insensitive).
 
     Args:
-        expected: string esperado.
-        case_sensitive: si True, diferencia mayúsculas/minúsculas.
+        expected: expected string.
+        case_sensitive: if True, upper and lower case differ.
     """
 
     def __init__(self, expected: str, case_sensitive: bool = True) -> None:
@@ -64,11 +64,11 @@ class ExactMatchScorer:
 
     @staticmethod
     def _normalize(text: str) -> str:
-        """Normaliza whitespace y saltos de línea."""
+        """Normalize whitespace and line breaks."""
         return re.sub(r"\s+", " ", text).strip()
 
     def score(self, subject: Any) -> ScoredResult:
-        """Compara subject (str o dict con 'output') contra expected."""
+        """Compare subject (str or dict with 'output') against expected."""
         if isinstance(subject, dict):
             actual = subject.get("output", "")
         else:
@@ -87,14 +87,14 @@ class ExactMatchScorer:
 
 
 class TestPassScorer:
-    """Ejecuta un comando y verifica exit code 0.
+    """Runs a command and checks for exit code 0.
 
     Args:
-        command: lista de argumentos del comando a ejecutar.
-        timeout: segundos de espera (default 60).
+        command: argument list of the command to run.
+        timeout: seconds to wait (default 60).
     """
 
-    __test__ = False  # no es un test de pytest: es un scorer con nombre "Test*"
+    __test__ = False  # not a pytest test: a scorer whose name starts with "Test"
 
     def __init__(self, command: list[str], timeout: float = 60.0) -> None:
         self.command = command
@@ -105,7 +105,7 @@ class TestPassScorer:
         return "test_pass"
 
     def score(self, subject: Any = None) -> ScoredResult:
-        """Ejecuta el comando y verifica exit code."""
+        """Run the command and check its exit code."""
         try:
             proc = subprocess.run(
                 self.command,
@@ -148,12 +148,12 @@ class TestPassScorer:
 
 
 class StateChangeScorer:
-    """Verifica cambio de estado esperado.
+    """Verifies an expected state change.
 
-    Score = fracción de keys esperadas que coinciden en el estado after.
+    Score = fraction of expected keys that match in the after state.
 
     Args:
-        expected_changes: dict con las transiciones esperadas (key → valor esperado).
+        expected_changes: dict of expected transitions (key → expected value).
     """
 
     def __init__(self, expected_changes: dict[str, Any]) -> None:
@@ -164,7 +164,7 @@ class StateChangeScorer:
         return "state_change"
 
     def score(self, subject: Any) -> ScoredResult:
-        """Verifica que el estado after/correcto cumpla las transiciones esperadas."""
+        """Check that the after state fulfils the expected transitions."""
         if isinstance(subject, dict):
             state = subject.get("after", subject)
         else:
@@ -199,7 +199,7 @@ class StateChangeScorer:
 
 @dataclass
 class AggregateStats:
-    """Resultados agregados de un batch de scores."""
+    """Aggregate results of a batch of scores."""
 
     mean: float
     stderr: float
@@ -209,19 +209,19 @@ class AggregateStats:
 
 
 def aggregate(scores: list[float], bootstrap_samples: int = 1000, seed: int = 42) -> AggregateStats:
-    """Calcula media + error estándar bootstrap de un lote de scores.
+    """Compute the mean + bootstrap standard error of a batch of scores.
 
-    El bootstrap usa semilla fija (seed=42) para reproducibilidad.
-    Resampling con reemplazo, B bootstrap samples, stderr = std(bootstrap_means).
-    CI 95% = percentiles 2.5 y 97.5 de bootstrap_means.
+    The bootstrap uses a fixed seed (seed=42) for reproducibility.
+    Resampling with replacement, B bootstrap samples, stderr = std(bootstrap_means).
+    95% CI = 2.5 and 97.5 percentiles of bootstrap_means.
 
     Args:
-        scores: lista de scores en [0.0, 1.0].
-        bootstrap_samples: número de resamples (default 1000).
-        seed: semilla para reproducibilidad (default 42).
+        scores: list of scores in [0.0, 1.0].
+        bootstrap_samples: number of resamples (default 1000).
+        seed: seed for reproducibility (default 42).
 
     Returns:
-        AggregateStats con mean, stderr, n, ci_low, ci_high.
+        AggregateStats with mean, stderr, n, ci_low, ci_high.
     """
     n = len(scores)
     if n == 0:

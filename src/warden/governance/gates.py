@@ -190,7 +190,7 @@ class EmpiricalGate:
                 "mean_delta": sum(test_deltas) / len(test_deltas) if test_deltas else 0.0,
                 # Split discipline, stated in the artifact itself so no
                 # reader can mistake the report for a verdict.
-                "note": "test items: solo reportan, no deciden el veredicto",
+                "note": "test items: reported only, they do not decide the verdict",
             }
 
         return GateResult(

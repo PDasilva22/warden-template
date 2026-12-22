@@ -1,13 +1,13 @@
 """Default-deny sandbox: three enforcement axes with typed violations.
 
 HONEST DECLARATION: this module is NOT a security boundary against
-hostile code. NO es una frontera de seguridad: a determined agent running
-arbitrary Python can bypass any in-process check. What this DOES provide
-is governance-grade *enforcement with evidence*: every operation is
-checked against an explicit policy, and every denial is recorded as a
-typed, auditable violation event. For real isolation you need OS-level
-mechanisms (containers, seccomp, VMs); this module is the policy layer
-that runs inside them, and it is honest about being that — nothing more.
+hostile code. A determined agent running arbitrary Python can bypass any
+in-process check. What this DOES provide is governance-grade *enforcement with
+evidence*: every operation is checked against an explicit policy, and every
+denial is recorded as a typed, auditable violation event. For real isolation
+you need OS-level mechanisms (containers, seccomp, VMs); this module is the
+policy layer that runs inside them, and it is honest about being that —
+nothing more.
 
 Three axes (default-deny: anything not explicitly allowed is denied):
 1. NETWORK  — egress only when policy.network is True.

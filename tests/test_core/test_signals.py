@@ -1,4 +1,4 @@
-"""Tests del inbox HOTL no bloqueante (señales + exactly-once)."""
+"""Tests for the non-blocking HOTL inbox (signals + exactly-once)."""
 
 import pytest
 
@@ -83,7 +83,7 @@ class TestConfirm:
         sig = inbox.post(sender="u")
         inbox.drain()
         inbox.confirm(sig.id)
-        inbox.confirm(sig.id)  # segunda vez: no duplica efecto
+        inbox.confirm(sig.id)  # second time: the effect is not duplicated
         assert inbox.effects.keys() == {sig.id}
         assert inbox.get(sig.id).state == SignalState.APLICADO
 
@@ -103,7 +103,7 @@ class TestPersistence:
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u", payload={"x": 1})
         inbox.drain()
-        # "crash": nueva instancia sobre el mismo log
+        # "crash": new instance over the same log
         inbox2 = SignalInbox(path=path)
         restored = inbox2.get(sig.id)
         assert restored is not None
@@ -143,10 +143,10 @@ class TestCrashRecovery:
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u")
         inbox.drain()
-        # el efecto se ejecutó y se registró, pero crasheamos antes de confirm
+        # the effect ran and was recorded, but we crashed before confirm
         inbox.effects.record(sig.id)
         del inbox
-        # tras el crash: recover() reconcilia sin re-ejecutar
+        # after the crash: recover() reconciles without re-running
         inbox2 = SignalInbox(path=path)
         moved = inbox2.recover()
         assert [s.id for s in moved] == [sig.id]
@@ -158,7 +158,7 @@ class TestCrashRecovery:
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u")
         inbox.drain()
-        # crasheamos sin registrar el efecto: estado desconocido
+        # we crashed without recording the effect: unknown state
         del inbox
         inbox2 = SignalInbox(path=path)
         inbox2.recover()
@@ -173,14 +173,14 @@ class TestCrashRecovery:
         del inbox
         inbox2 = SignalInbox(path=path)
         inbox2.recover()
-        # revisión humana decide aplicar
+        # human review decides to apply it
         inbox2.confirm(sig.id)
         assert inbox2.get(sig.id).state == SignalState.APLICADO
 
     def test_recover_leaves_pending_alone(self, tmp_path):
         path = tmp_path / "signals.jsonl"
         inbox = SignalInbox(path=path)
-        sig = inbox.post(sender="u")  # nunca drenada
+        sig = inbox.post(sender="u")  # never drained
         del inbox
         inbox2 = SignalInbox(path=path)
         moved = inbox2.recover()

@@ -1,25 +1,25 @@
-"""Fencing de contenido no confiable (tainting).
+"""Fencing of untrusted content (tainting).
 
-El contenido que entra al run desde fuentes externas (web, salida de
-herramientas, texto de usuario) puede intentar romper el contexto del
-agente inyectando los propios marcadores de la cerca (fence). Este
-módulo provee un envoltorio simple y a prueba de evasión básica:
+Content that enters the run from external sources (web, tool output, user
+text) may try to break out of the agent's context by injecting the fence
+markers themselves. This module provides a simple wrapper that resists
+basic evasion:
 
-- ``mark_untrusted`` envuelve el texto en marcadores BEGIN/END.
-- Antes de envolver, cualquier ocurrencia de los marcadores *embebidos*
-  en el contenido se neutraliza separando sus caracteres con espacios,
-  de modo que el primer marcador END que encuentra un consumidor es el
-  verdadero final del bloque (no uno inyectado por el atacante).
-- ``clean_untrusted`` deshace el envoltorio y re-compone los marcadores
-  neutralizados, devolviendo el texto original.
+- ``mark_untrusted`` wraps the text in BEGIN/END markers.
+- Before wrapping, any occurrence of the markers *embedded* in the content
+  is neutralized by separating its characters with spaces, so the first END
+  marker a consumer finds is the real end of the block (not one injected by
+  the attacker).
+- ``clean_untrusted`` undoes the wrapping and puts the neutralized markers
+  back together, returning the original text.
 
-Patrones industriales destilados (código original, nunca copiado):
-- Delimitadores estilo ``code-fence`` (GitHub, YAML): marcadores de
-  apertura y cierre explícitos. La neutralización de marcadores embebidos
-  mediante separación de caracteres es una idea propia inspirada en la
-  defensa contra fence-bypass en markdown sanitizers.
-- Fail-open en ``clean_untrusted`` (texto sin marcar se devuelve tal
-  cual): la función es de saneamiento, no de autorización.
+Distilled industry patterns (original code, never copied):
+- ``code-fence`` style delimiters (GitHub, YAML): explicit opening and
+  closing markers. Neutralizing embedded markers by separating characters is
+  our own idea, inspired by the defence against fence bypass in markdown
+  sanitizers.
+- Fail-open in ``clean_untrusted`` (unmarked text is returned as is): the
+  function sanitizes, it does not authorize.
 """
 
 from __future__ import annotations
@@ -27,51 +27,51 @@ from __future__ import annotations
 import re
 from typing import Final
 
-# ── Marcadores públicos ──────────────────────────────────────────────────
+# ── Public markers ───────────────────────────────────────────────────────
 
 BEGIN_MARKER: Final[str] = "<<UNTRUSTED>>"
 END_MARKER: Final[str] = "<<UNTRUSTED_END>>"
 
 
-# ── Helpers internos ─────────────────────────────────────────────────────
+# ── Internal helpers ─────────────────────────────────────────────────────
 
 def _separate(marker: str) -> str:
-    """Devuelve *marker* con un espacio entre cada carácter."""
+    """Return *marker* with a space between every character."""
     return " ".join(marker)
 
 
 def _separated_pattern(marker: str) -> re.Pattern[str]:
-    """Regex que coincide con la forma separada *y* la forma original."""
-    # `\s*` entre caracteres coincide con separados (espacios) y
-    # continuos (nada), permitiendo que ``clean`` restaure ambos.
+    """Regex matching both the separated form *and* the original form."""
+    # `\s*` between characters matches separated (spaces) and
+    # contiguous (nothing) forms, so that ``clean`` restores both.
     return re.compile(r"\s*".join(re.escape(ch) for ch in marker))
 
 
-# ── API pública ──────────────────────────────────────────────────────────
+# ── Public API ───────────────────────────────────────────────────────────
 
 
 def mark_untrusted(text: str) -> str:
-    """Envuelve *text* en marcadores BEGIN / END.
+    """Wrap *text* in BEGIN / END markers.
 
-    Antes de envolver, neutraliza cualquier ocurrencia de los marcadores
-    embebidos en el contenido separando sus caracteres con espacios.
-    De este modo, un consumidor que busque el primer END visible siempre
-    encontrará el verdadero marcador de cierre.
+    Before wrapping, it neutralizes any occurrence of the markers embedded
+    in the content by separating their characters with spaces. A consumer
+    looking for the first visible END will therefore always find the real
+    closing marker.
     """
     if not isinstance(text, str):
-        raise TypeError(f"mark_untrusted requiere str, obtuvo {type(text).__name__}")
+        raise TypeError(f"mark_untrusted requires str, got {type(text).__name__}")
     neutralized = text.replace(BEGIN_MARKER, _separate(BEGIN_MARKER))
     neutralized = neutralized.replace(END_MARKER, _separate(END_MARKER))
     return f"{BEGIN_MARKER}{neutralized}{END_MARKER}"
 
 
 def is_untrusted(text: str) -> bool:
-    """Devuelve ``True`` si *text* está envuelto por BEGIN … END.
+    """Return ``True`` if *text* is wrapped by BEGIN … END.
 
-    La verificación es estricta: debe comenzar con BEGIN y terminar con
-    END. El cierre con espacios (neutralizado) NO se reconoce como válido,
-    lo que impide que un atacante elimine la marca simplemente reescribiendo
-    el cierre.
+    The check is strict: it must start with BEGIN and end with END. A
+    closing marker with spaces (neutralized) is NOT accepted as valid, which
+    prevents an attacker from removing the mark just by rewriting the
+    closing marker.
     """
     if not isinstance(text, str):
         return False
@@ -83,21 +83,20 @@ def is_untrusted(text: str) -> bool:
 
 
 def clean_untrusted(text: str) -> str:
-    """Elimina el marcado de no confianza y devuelve texto plano.
+    """Remove the untrusted marking and return plain text.
 
-    Si *text* no está marcado, se devuelve *tal cual*.
-    Los marcadores embebidos neutralizados se re-compone con la forma
-    original (separación de caracteres inversa).
+    If *text* is not marked, it is returned *as is*.
+    Neutralized embedded markers are put back into their original form
+    (the reverse of the character separation).
 
-    Round-trip: ``clean_untrusted(mark_untrusted(text)) == text`` para todo
-    *text*, salvo que el texto original contenga ya la forma *separada* de
-    un marcador (caso raro): en ese caso ``clean`` lo normaliza a la forma
-    íntegra del marcador. La cerca en sí nunca se rompe antes de tiempo:
-    ``mark_untrusted`` garantiza que el único marcador END íntegro es el
-    cierre real.
+    Round-trip: ``clean_untrusted(mark_untrusted(text)) == text`` for every
+    *text*, unless the original already contains the *separated* form of a
+    marker (rare): in that case ``clean`` normalizes it to the intact form of
+    the marker. The fence itself never breaks early: ``mark_untrusted``
+    guarantees that the only intact END marker is the real closing one.
     """
     if not isinstance(text, str):
-        raise TypeError(f"clean_untrusted requiere str, obtuvo {type(text).__name__}")
+        raise TypeError(f"clean_untrusted requires str, got {type(text).__name__}")
     if not is_untrusted(text):
         return text
     inner = text[len(BEGIN_MARKER) : len(text) - len(END_MARKER)]

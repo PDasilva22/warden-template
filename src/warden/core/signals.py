@@ -1,21 +1,23 @@
-"""Inbox HOTL (human-over-the-loop) no bloqueante con efectos exactly-once.
+"""Non-blocking HOTL (human-over-the-loop) inbox with exactly-once effects.
 
-Flujo: ``post`` → ``drain`` (marca EN_PROCESO) → procesar → ``confirm``
-(marca APLICADO). Nada bloquea: ``drain`` devuelve lo que haya y sigue.
+Flow: ``post`` → ``drain`` (marks EN_PROCESO) → process → ``confirm``
+(marks APLICADO). Nothing blocks: ``drain`` returns whatever there is.
 
-La durabilidad sigue la filosofía del bus: log JSONL append-only con fsync;
-cada cambio de estado añade un registro y el replay se queda con el último
-registro por id. El *exactly-once* de los efectos se achieved con un
-``EffectLog`` aparte:
+The state names are Spanish and part of the on-disk format: PENDIENTE
+(pending), EN_PROCESO (in progress), APLICADO (applied), IN_DOUBT.
 
-- El procesador ejecuta el efecto y lo registra en el EffectLog.
-- Si el proceso crashea entre ejecutar y ``confirm``, ``recover()`` ve el
-  efecto registrado y marca la señal APLICADO sin re-ejecutar.
-- Si crashea antes de registrar, la señal queda IN_DOUBT: se desconoce si
-  el efecto ocurrió, y se surfacea para decisión humana/agéntica.
+Durability follows the bus philosophy: append-only JSONL log with fsync;
+every state change appends a record and replay keeps the last record per id.
+*Exactly-once* effects are achieved with a separate ``EffectLog``:
 
-Ideas destiladas de patrones industriales (transaccionalidad outbox, idempotency
-keys de pasarelas de pago, two-phase commit) — código 100% original.
+- The processor executes the effect and records it in the EffectLog.
+- If the process crashes between executing and ``confirm``, ``recover()``
+  sees the recorded effect and marks the signal APLICADO without re-running.
+- If it crashes before recording, the signal is left IN_DOUBT: whether the
+  effect happened is unknown, and it is surfaced for a human/agent decision.
+
+Ideas distilled from industry patterns (transactional outbox, payment-gateway
+idempotency keys, two-phase commit) — 100% original code.
 """
 
 from __future__ import annotations
@@ -31,15 +33,15 @@ from typing import Any
 
 
 class SignalError(Exception):
-    """Error genérico del inbox de señales."""
+    """Generic signal inbox error."""
 
 
 class InvalidTransitionError(SignalError):
-    """La transición de estado solicitada no está permitida."""
+    """The requested state transition is not allowed."""
 
 
 class SignalState(str, Enum):
-    """Estados del ciclo de vida de una señal HOTL."""
+    """Lifecycle states of a HOTL signal."""
 
     PENDIENTE = "pendiente"
     EN_PROCESO = "en_proceso"
@@ -49,14 +51,14 @@ class SignalState(str, Enum):
 
 @dataclass
 class Signal:
-    """Una señal HOTL persistible.
+    """A persistable HOTL signal.
 
     Attributes:
-        id: identificador único (hex de uuid4).
-        sender: quién emitió la señal (usuario, agente, herramienta).
-        payload: datos libres de la señal.
-        state: estado actual del ciclo de vida.
-        timestamp: epoch del último cambio de estado registrado.
+        id: unique identifier (uuid4 hex).
+        sender: who emitted the signal (user, agent, tool).
+        payload: free-form signal data.
+        state: current lifecycle state.
+        timestamp: epoch of the last recorded state change.
     """
 
     id: str
@@ -91,10 +93,10 @@ class Signal:
 
 
 class EffectLog:
-    """Log append-only de efectos ya ejecutados (idempotency keys).
+    """Append-only log of effects already executed (idempotency keys).
 
-    ``record(key)`` devuelve ``False`` si la key ya estaba registrada:
-    así un reintento tras crash nunca duplica el efecto.
+    ``record(key)`` returns ``False`` if the key was already recorded: a
+    retry after a crash never duplicates the effect.
     """
 
     def __init__(self, path: Path | str):
@@ -115,14 +117,14 @@ class EffectLog:
                     rec = json.loads(line)
                     self._keys.add(rec["key"])
                 except (json.JSONDecodeError, KeyError):
-                    continue  # línea corrupta: el log es append-only, se ignora
+                    continue  # corrupt line: the log is append-only, skip it
 
     def has(self, key: str) -> bool:
-        """``True`` si el efecto con esta key ya se registró."""
+        """``True`` if the effect with this key was already recorded."""
         return key in self._keys
 
     def record(self, key: str) -> bool:
-        """Registra el efecto. ``False`` si ya estaba (duplicado evitado)."""
+        """Record the effect. ``False`` if it was already there (duplicate avoided)."""
         if key in self._keys:
             return False
         rec = {"key": key, "timestamp": time.time()}
@@ -134,23 +136,23 @@ class EffectLog:
         return True
 
     def keys(self) -> set[str]:
-        """Copia del conjunto de keys registradas."""
+        """Copy of the set of recorded keys."""
         return set(self._keys)
 
 
 class SignalInbox:
-    """Inbox HOTL no bloqueante con exactly-once vía EffectLog.
+    """Non-blocking HOTL inbox with exactly-once effects via EffectLog.
 
     Usage::
 
         inbox = SignalInbox(path=Path("runs/run-001/signals.jsonl"))
         sig = inbox.post(sender="user", payload={"action": "deploy"})
-        batch = inbox.drain()          # marca EN_PROCESO, no bloquea
-        ...procesar cada señal...
-        inbox.confirm(sig.id)          # marca APLICADO + registra efecto
-        # tras un crash:
-        inbox.recover()                # reconcilia EN_PROCESO vs EffectLog
-        inbox.in_doubt()               # señales cuyo efecto es desconocido
+        batch = inbox.drain()          # marks EN_PROCESO, does not block
+        ...process each signal...
+        inbox.confirm(sig.id)          # marks APLICADO + records the effect
+        # after a crash:
+        inbox.recover()                # reconciles EN_PROCESO vs EffectLog
+        inbox.in_doubt()               # signals whose effect is unknown
     """
 
     def __init__(self, path: Path | str, effect_log_path: Path | str | None = None):
@@ -166,7 +168,7 @@ class SignalInbox:
     # -- persistencia ----------------------------------------------------
 
     def _restore(self) -> None:
-        """Reconstruye el estado replayeando el log (último registro gana)."""
+        """Rebuild the state by replaying the log (last record wins)."""
         if not self.path.exists():
             return
         with open(self.path, encoding="utf-8") as fh:
@@ -177,23 +179,23 @@ class SignalInbox:
                 try:
                     sig = Signal.from_json(line)
                 except (json.JSONDecodeError, KeyError, ValueError):
-                    continue  # línea corrupta: se ignora, el log sigue siendo verdad
+                    continue  # corrupt line: skipped, the log is still the truth
                 if sig.id not in self._signals:
                     self._order.append(sig.id)
                 self._signals[sig.id] = sig
 
     def _append(self, sig: Signal) -> None:
-        """Añade un registro de estado al log con fsync antes de returning."""
+        """Append a state record to the log, with fsync before returning."""
         with open(self.path, "a", encoding="utf-8") as fh:
             fh.write(sig.to_json() + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         self._signals[sig.id] = sig
 
-    # -- API pública -----------------------------------------------------
+    # -- public API ------------------------------------------------------
 
     def post(self, sender: str, payload: dict[str, Any] | None = None) -> Signal:
-        """Crea y persiste una señal en estado PENDIENTE."""
+        """Create and persist a signal in the PENDIENTE state."""
         sig = Signal(
             id=uuid.uuid4().hex,
             sender=sender,
@@ -206,9 +208,9 @@ class SignalInbox:
         return sig
 
     def drain(self) -> list[Signal]:
-        """Devuelve todas las PENDIENTES y las marca EN_PROCESO.
+        """Return every PENDIENTE signal and mark it EN_PROCESO.
 
-        No bloqueante: si no hay nada, devuelve ``[]`` inmediatamente.
+        Non-blocking: if there is nothing, it returns ``[]`` immediately.
         """
         out: list[Signal] = []
         for sid in self._order:
@@ -220,20 +222,21 @@ class SignalInbox:
         return out
 
     def confirm(self, signal_id: str) -> Signal:
-        """Marca la señal APLICADO con garantía exactly-once.
+        """Mark the signal APLICADO with an exactly-once guarantee.
 
-        Registra el efecto en el EffectLog *antes* de materializar el estado
-        APLICADO: si el proceso crashea en medio, ``recover()`` reconcilia sin
-        re-ejecutar. Es idempotente: confirmar dos veces no duplica el efecto.
+        Records the effect in the EffectLog *before* materializing the
+        APLICADO state: if the process crashes in between, ``recover()``
+        reconciles without re-running. Idempotent: confirming twice does not
+        duplicate the effect.
         """
         sig = self._signals.get(signal_id)
         if sig is None:
-            raise SignalError(f"señal desconocida: {signal_id}")
+            raise SignalError(f"unknown signal: {signal_id}")
         if sig.state == SignalState.APLICADO:
-            return sig  # idempotente
+            return sig  # idempotent
         if sig.state not in (SignalState.EN_PROCESO, SignalState.IN_DOUBT):
             raise InvalidTransitionError(
-                f"no se puede confirmar una señal en estado {sig.state.value}"
+                f"cannot confirm a signal in state {sig.state.value}"
             )
         self.effects.record(signal_id)
         sig.state = SignalState.APLICADO
@@ -241,11 +244,11 @@ class SignalInbox:
         return sig
 
     def recover(self) -> list[Signal]:
-        """Reconcilia señales EN_PROCESO contra el EffectLog (post-crash).
+        """Reconcile EN_PROCESO signals against the EffectLog (post-crash).
 
-        - Efecto registrado → APLICADO (ya ocurrió; no re-ejecutar).
-        - Efecto no registrado → IN_DOUBT (se desconoce si ocurrió; se
-          surfacea para decisión humana/agéntica vía ``in_doubt()``).
+        - Effect recorded → APLICADO (it already happened; do not re-run).
+        - Effect not recorded → IN_DOUBT (whether it happened is unknown; it
+          is surfaced for a human/agent decision via ``in_doubt()``).
         """
         moved: list[Signal] = []
         for sid in self._order:
@@ -261,7 +264,7 @@ class SignalInbox:
         return moved
 
     def in_doubt(self) -> list[Signal]:
-        """Señales cuyo efecto es desconocido (necesitan juicio humano)."""
+        """Signals whose effect is unknown (they need human judgement)."""
         return [
             self._signals[sid]
             for sid in self._order
@@ -269,7 +272,7 @@ class SignalInbox:
         ]
 
     def pending(self) -> list[Signal]:
-        """Señales pendientes de drenar."""
+        """Signals waiting to be drained."""
         return [
             self._signals[sid]
             for sid in self._order
@@ -277,9 +280,9 @@ class SignalInbox:
         ]
 
     def get(self, signal_id: str) -> Signal | None:
-        """Busca una señal por id (``None`` si no existe)."""
+        """Look up a signal by id (``None`` if it does not exist)."""
         return self._signals.get(signal_id)
 
     def all(self) -> list[Signal]:
-        """Todas las señales en orden de publicación."""
+        """Every signal, in order of publication."""
         return [self._signals[sid] for sid in self._order]

@@ -1,10 +1,10 @@
 """Base agent: abstract layer for agentic autonomy within governed bounds.
 
-Patrón ESAA (Explicit-Semantic-State-Action-Assay): el agente emite
-intenciones (propósitos, efectos planificados) que el runner valida
-antes de ejecutar. El agente NUNCA ejecuta efectos directamente.
+ESAA pattern (Explicit-Semantic-State-Action-Assay): the agent emits
+intentions (purposes, planned effects) that the runner validates before
+executing them. The agent NEVER executes effects directly.
 
-Dataclasses y ABC stdlib-puros (no dependen de la infraestructura).
+Pure stdlib dataclasses and ABCs (no dependency on the infrastructure).
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ from warden.core.bus import EventBus
 
 @dataclass
 class AgentResult:
-    """Resultado devuelto por un agente tras ejecutar run().
+    """Result returned by an agent after run().
 
     Attributes:
-        success: True si el agente completó con éxito.
-        output: resultado textual/estructural del agente.
-        metrics: métricas internas (cost_usd, steps, tokens, etc.).
+        success: True if the agent completed successfully.
+        output: the agent's textual/structured result.
+        metrics: internal metrics (cost_usd, steps, tokens, etc.).
     """
 
     success: bool
@@ -32,11 +32,11 @@ class AgentResult:
 
 
 class BaseAgent(ABC):
-    """Clase base abstracta para agentes gobernados.
+    """Abstract base class for governed agents.
 
-    Un agente acepta un bus de eventos opcional; a través de `intend()`
-    puede emitir intenciones (efectos planificados) que el runner
-    validará antes de la ejecución real (patrón ESAA).
+    An agent accepts an optional event bus; through `intend()` it can emit
+    intentions (planned effects) that the runner will validate before the
+    real execution (ESAA pattern).
     """
 
     def __init__(self, bus: EventBus | None = None) -> None:
@@ -47,15 +47,15 @@ class BaseAgent(ABC):
         return self._bus
 
     def intend(self, effect: str, payload: dict[str, Any] | None = None) -> None:
-        """Emitir una intención al bus para validación por el runner.
+        """Emit an intention to the bus for the runner to validate.
 
-        La intención se publica como evento "intent.proposal" con
-        actor=effect para que el runner pueda verificar perfiles,
-        presupuesto y permisos ANTES de ejecutar el efecto real.
+        The intention is published as an "intent.proposal" event with
+        actor=effect so that the runner can check profiles, budget and
+        permissions BEFORE executing the real effect.
 
         Args:
-            effect: nombre del efecto planeado (ej. "tool.write", "shell.exec").
-            payload: parámetros del efecto (ej. {"path": "/tmp/x", "data": "hello"}).
+            effect: name of the planned effect (e.g. "tool.write", "shell.exec").
+            payload: effect parameters (e.g. {"path": "/tmp/x", "data": "hello"}).
         """
         if self._bus is not None:
             self._bus.publish(
@@ -66,12 +66,12 @@ class BaseAgent(ABC):
 
     @abstractmethod
     def run(self, contract: Any, context: dict[str, Any]) -> AgentResult:
-        """Ejecutar la tarea del agente bajo la directiva del contrato.
+        """Run the agent's task under the direction of the contract.
 
         Args:
-            contract: contrato que define scope, presupuesto y criterios de éxito.
-            context: datos del entorno (archivos, estado, estado anterior).
+            contract: contract defining scope, budget and success criteria.
+            context: data from the environment (files, state, previous state).
 
         Returns:
-            AgentResult con el resultado y métricas del agente.
+            AgentResult with the agent's result and metrics.
         """
