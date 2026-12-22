@@ -1,27 +1,27 @@
-"""GovernedRunner: el corazón del harness — cada acción pasa por cuatro puertas.
+"""GovernedRunner: the heart of the harness — every action goes through four gates.
 
-Idea destilada (no copiada): un runner agéntico sin gobernanza es un bucle
-con permisos. Aquí cada acción del agente atraviesa, en este orden y de
-forma fail-closed:
+Distilled idea (not copied): an agent runner without governance is a loop
+with permissions. Here every agent action goes through these gates, in this
+order and fail-closed:
 
-1. POLÍTICA  — PolicyEngine.evaluate decide ALLOW / DENY / REQUIRE_APPROVAL.
-   DENY y REQUIRE_APPROVAL cortan ANTES de ejecutar (nunca se ejecuta "por
-   si acaso"): la decisión queda registrada y la excepción se propaga.
-2. PRESUPUESTO — BudgetGuard.check_or_raise en el borde del bucle. Un cap
-   rebasado detiene el run; no existe el "continuar con deuda".
-3. CONTRATO — allows_effect / allows_tool son fail-closed: lo no listado
-   está prohibido. El presupuesto del contrato se chequea además del
-   presupuesto global (doble ledger: el del run y el comprometido).
-4. EJECUCIÓN — el agente ejecuta; el resultado se publica en el bus.
+1. POLICY    — PolicyEngine.evaluate decides ALLOW / DENY / REQUIRE_APPROVAL.
+   DENY and REQUIRE_APPROVAL stop BEFORE executing (nothing ever runs "just
+   in case"): the decision is recorded and the exception propagates.
+2. BUDGET    — BudgetGuard.check_or_raise at the edge of the loop. An
+   exceeded cap stops the run; there is no "continue with debt".
+3. CONTRACT  — allows_effect / allows_tool are fail-closed: whatever is not
+   listed is forbidden. The contract budget is checked on top of the global
+   budget (double ledger: the run's and the committed one).
+4. EXECUTION — the agent executes; the result is published on the bus.
 
-Además, un detector de stuck evita el bucle infinito "caritativo":
-racha de N fallos consecutivos (default 5) o ratio de fallo >= 0.8 en una
-ventana deslizante de 20 acciones cortan el run con StuckRunError.
+A stuck detector also prevents the "charitable" infinite loop: a streak of N
+consecutive failures (default 5) or a failure ratio >= 0.8 in a sliding
+window of 20 actions stops the run with StuckRunError.
 
-Diseño de propagación: las detenciones gobernadas (PolicyDeniedAction,
-BudgetExceeded, ContractDeniedError, StuckRunError) NUNCA se tragan — se
-publican en el bus y se propagan al llamador. RunResult describe solo el
-camino de éxito (o el stop explícito con stop_on_error=True).
+Propagation design: governed stops (PolicyDeniedAction, BudgetExceeded,
+ContractDeniedError, StuckRunError) are NEVER swallowed — they are published
+on the bus and propagate to the caller. RunResult only describes the success
+path (or the explicit stop with stop_on_error=True).
 """
 
 from __future__ import annotations
@@ -38,15 +38,15 @@ from warden.governance.budget import BudgetExceeded, BudgetGuard
 
 
 # ---------------------------------------------------------------------------
-# Excepciones del runner (todas se propagan; ninguna se traga)
+# Runner exceptions (all of them propagate; none is swallowed)
 # ---------------------------------------------------------------------------
 
 class RunError(Exception):
-    """Base de las detenciones gobernadas del runner."""
+    """Base class for the runner's governed stops."""
 
 
 class PolicyDeniedAction(RunError):
-    """La política negó la acción (DENY o REQUIRE_APPROVAL sin aprobación)."""
+    """The policy denied the action (DENY, or REQUIRE_APPROVAL without approval)."""
 
     def __init__(self, tool: str, rule_name: str, decision: str):
         self.tool = tool
@@ -58,7 +58,7 @@ class PolicyDeniedAction(RunError):
 
 
 class ContractDeniedError(RunError):
-    """El contrato no permite el efecto o la herramienta de la acción."""
+    """The contract does not allow the action's effect or tool."""
 
     def __init__(self, reason: str):
         self.reason = reason
@@ -66,7 +66,7 @@ class ContractDeniedError(RunError):
 
 
 class StuckRunError(RunError):
-    """El run está estancado: racha de fallos o ratio alto en ventana."""
+    """The run is stuck: failure streak or high ratio in the window."""
 
     def __init__(self, reason: str):
         self.reason = reason
@@ -74,17 +74,17 @@ class StuckRunError(RunError):
 
 
 # ---------------------------------------------------------------------------
-# Modelos
+# Models
 # ---------------------------------------------------------------------------
 
 @dataclass
 class AgentAction:
-    """Una intención de acción del agente, antes de ser gobernada.
+    """An action the agent intends to take, before it is governed.
 
-    `tool` es el nombre de la herramienta; `effect` la clase de efecto
-    (read/write/delete/network...) que el contrato permite o prohíbe;
-    `estimated_cost_usd` el coste esperado que el runner contabiliza al
-    ejecutarla con éxito.
+    `tool` is the tool name; `effect` the class of effect
+    (read/write/delete/network...) that the contract allows or forbids;
+    `estimated_cost_usd` the expected cost the runner records when the
+    action succeeds.
     """
 
     tool: str
@@ -95,11 +95,11 @@ class AgentAction:
 
 @dataclass
 class RunResult:
-    """Resultado de un run gobernado completado.
+    """Result of a completed governed run.
 
-    `steps_used` y `cost_usd` son deltas del ledger del run (lo consumido
-    durante ESTE run), no totales absolutos: así el runner es reutilizable
-    sobre un BudgetGuard compartido.
+    `steps_used` and `cost_usd` are deltas of the run's ledger (what THIS run
+    consumed), not absolute totals: that makes the runner reusable over a
+    shared BudgetGuard.
     """
 
     success: bool
@@ -110,11 +110,11 @@ class RunResult:
 
 
 class Agent(Protocol):
-    """Contrato mínimo de un agente gobernado.
+    """Minimal contract of a governed agent.
 
-    `step` devuelve la próxima acción (o None para terminar el bucle);
-    `execute` la ejecuta de verdad. El runner NUNCA ejecuta sin pasar las
-    cuatro puertas: el agente expresa intenciones, el harness las gobierna.
+    `step` returns the next action (or None to end the loop); `execute`
+    actually performs it. The runner NEVER executes without passing the four
+    gates: the agent expresses intentions, the harness governs them.
     """
 
     agent_id: str
@@ -127,14 +127,14 @@ class Agent(Protocol):
 
 
 class StuckDetector:
-    """Detecta runs estancados con dos reglas independientes.
+    """Detects stuck runs with two independent rules.
 
-    1. Rachas: N fallos consecutivos (default 5). Un éxito reinicia la racha.
-    2. Ventana deslizante: >= `failure_ratio` de fallos (default 0.8) en las
-       últimas `window` acciones (default 20), solo cuando la ventana está
-       llena — así un arranque malo no dispara antes de tiempo.
+    1. Streaks: N consecutive failures (default 5). A success resets it.
+    2. Sliding window: >= `failure_ratio` failures (default 0.8) in the last
+       `window` actions (default 20), only once the window is full — so a
+       bad start does not trigger it too early.
 
-    Cualquiera de las dos dispara StuckRunError en el runner.
+    Either one triggers StuckRunError in the runner.
     """
 
     def __init__(
@@ -188,21 +188,21 @@ class StuckDetector:
 
 
 # ---------------------------------------------------------------------------
-# El runner
+# The runner
 # ---------------------------------------------------------------------------
 
 class GovernedRunner:
-    """Ejecuta un agente bajo contrato: policy + budget + bus + audit.
+    """Runs an agent under contract: policy + budget + bus + audit.
 
-    Uso::
+    Usage::
 
         runner = GovernedRunner(policy, budget, bus)
         result = runner.run(agent, contract, context={"topic": "x"})
 
-    Parámetros de stuck (defaults del diseño): `max_consecutive_failures=5`,
-    `failure_window=20`, `failure_ratio=0.8`. Con `stop_on_error=True`, un
-    fallo de ejecución devuelve RunResult(success=False) en vez de dejar que
-    el agente reintente; las detenciones gobernadas se propagan siempre.
+    Stuck parameters (design defaults): `max_consecutive_failures=5`,
+    `failure_window=20`, `failure_ratio=0.8`. With `stop_on_error=True`, an
+    execution failure returns RunResult(success=False) instead of letting
+    the agent retry; governed stops always propagate.
     """
 
     def __init__(
@@ -226,14 +226,15 @@ class GovernedRunner:
         self._window = failure_window
         self._ratio = failure_ratio
 
-    # -- API pública ------------------------------------------------------
+    # -- public API -------------------------------------------------------
 
     def run(self, agent: Agent, contract: Contract, context: dict | None = None) -> RunResult:
-        """Ejecuta el bucle gobernado hasta que el agente se queda sin acciones.
+        """Run the governed loop until the agent has no more actions.
 
-        Fail-closed en cada frontera: contrato no ACTIVE, política DENY,
-        presupuesto rebasado o run estancado propagan su excepción tras
-        dejar rastro en el bus (y en el audit si está adjunto).
+        Fail-closed at every boundary: a contract that is not ACTIVE, a
+        policy DENY, an exceeded budget or a stuck run propagate their
+        exception after leaving a trace on the bus (and in the audit trail
+        if one is attached).
         """
         context = dict(context or {})
         if contract.state is not ContractState.ACTIVE:
@@ -270,8 +271,8 @@ class GovernedRunner:
                 last_output = outcome
             index += 1
 
-        # Chequeo final fail-closed: el último coste pudo rebasar un cap, y
-        # el presupuesto comprometido del contrato manda tanto como el global.
+        # Final fail-closed check: the last cost may have exceeded a cap, and
+        # the contract's committed budget counts as much as the global one.
         self._final_budget_check(contract)
 
         steps_used = self.budget.consumed_steps - start_steps
@@ -289,7 +290,7 @@ class GovernedRunner:
             error=None,
         )
 
-    # -- puertas por acción --------------------------------------------------
+    # -- per-action gates ----------------------------------------------------
 
     def _gate_and_execute(
         self,
@@ -300,7 +301,7 @@ class GovernedRunner:
         index: int,
         detector: StuckDetector,
     ) -> Any:
-        """Aplica las cuatro puertas y ejecuta. Lanza (nunca traga) las detenciones."""
+        """Apply the four gates and execute. Raises (never swallows) the stops."""
         gate_ctx = {
             **context,
             "action": action.tool,
@@ -309,19 +310,19 @@ class GovernedRunner:
             "params": action.params,
         }
 
-        # -- puerta 1: política ------------------------------------------
+        # -- gate 1: policy ----------------------------------------------
         decision = self.policy.evaluate(action.tool, gate_ctx)
         if decision.action is Action.DENY:
             self._fail_event(agent, action, index, "policy_denied", rule=decision.rule_name)
             self._audit(agent, action, decision.rule_name, "DENY", "denied")
             raise PolicyDeniedAction(action.tool, decision.rule_name, "DENY")
         if decision.action is Action.REQUIRE_APPROVAL:
-            # Fail-closed: sin aprobación explícita adjunta, la acción no pasa.
+            # Fail-closed: without an explicit approval, the action does not pass.
             self._fail_event(agent, action, index, "approval_required", rule=decision.rule_name)
             self._audit(agent, action, decision.rule_name, "REQUIRE_APPROVAL", "denied")
             raise PolicyDeniedAction(action.tool, decision.rule_name, "REQUIRE_APPROVAL")
 
-        # -- puerta 2: presupuesto del run ---------------------------------
+        # -- gate 2: run budget --------------------------------------------
         try:
             self.budget.check_or_raise()
         except BudgetExceeded as exc:
@@ -331,7 +332,7 @@ class GovernedRunner:
             })
             raise
 
-        # -- presupuesto comprometido del contrato (segundo ledger) ---------
+        # -- the contract's committed budget (second ledger) ----------------
         if not contract.check_budget(self.budget.consumed_usd, self.budget.consumed_steps):
             reason = (
                 f"contract budget exceeded: {self.budget.consumed_usd:.4f}/"
@@ -342,7 +343,7 @@ class GovernedRunner:
             self.bus.publish(actor="runner", type="run.budget_exceeded", payload={"reason": reason})
             raise BudgetExceeded(reason, self.budget.consumed_usd, contract.budget_usd)
 
-        # -- puerta 3: contrato fail-closed (efecto y herramienta) ----------
+        # -- gate 3: fail-closed contract (effect and tool) -----------------
         if not contract.allows_effect(action.effect):
             self._fail_event(agent, action, index, "effect_denied")
             self._audit(agent, action, decision.rule_name, "DENY", "denied")
@@ -352,7 +353,7 @@ class GovernedRunner:
             self._audit(agent, action, decision.rule_name, "DENY", "denied")
             raise ContractDeniedError(f"Tool '{action.tool}' not listed in contract")
 
-        # -- puerta 4: ejecución gobernarizada ------------------------------
+        # -- gate 4: governed execution -------------------------------------
         self._audit(agent, action, decision.rule_name, decision.action.value, "auto")
         self.bus.publish(actor=self._agent_id(agent), type="action.started", payload={
             "index": index,
@@ -364,7 +365,7 @@ class GovernedRunner:
             output = agent.execute(action, context)
         except Exception as exc:
             self._fail_event(agent, action, index, "execution_error", error=str(exc))
-            # Los fallos también consumen cómputo: se contabilizan como paso.
+            # Failures consume compute too: they are recorded as a step.
             self.budget.record_step()
             detector.record(False)
             if self.stop_on_error:
@@ -376,7 +377,7 @@ class GovernedRunner:
                 raise StuckRunError(detector.reason)
             return _Continue()
 
-        # Éxito: contabiliza coste y paso, y re-chequea el cap tras anotar.
+        # Success: record cost and step, then check the cap again.
         self.budget.record_step()
         self.budget.consumed_usd += action.estimated_cost_usd
         detector.record(True)
@@ -442,7 +443,7 @@ class GovernedRunner:
         verdict: str,
         mediation: str,
     ) -> None:
-        """Registra el bundle MAEB mínimo de la acción (si hay audit adjunto)."""
+        """Record the action's minimal MAEB bundle (if an audit trail is attached)."""
         if self.audit is None:
             return
         self.audit.log_action(
@@ -462,11 +463,11 @@ class GovernedRunner:
 
 
 class _Stopped:
-    """Señal interna: stop_on_error detuvo el run; lleva el error."""
+    """Internal signal: stop_on_error stopped the run; carries the error."""
 
     def __init__(self, error: str):
         self.error = error
 
 
 class _Continue:
-    """Señal interna: la acción falló pero el bucle continúa (no stuck)."""
+    """Internal signal: the action failed but the loop goes on (not stuck)."""

@@ -1,12 +1,12 @@
-"""NightSprint: fan-out de tareas nocturnas con observador de drift.
+"""NightSprint: fan-out of overnight tasks with a drift observer.
 
-Lanza un conjunto estático de tareas en paralelo (subprocess stdlib),
-monitorea tiempos de espera por tarea, y un observador paralelo consume
-el bus de eventos detectando drift: loops (repetición excesiva), gasto
-sin progreso, y stalls (silencio). Al finalizar, genera un reporte
-legible en texto plano (NightReport).
+Launches a static set of tasks in parallel (stdlib subprocess), watches
+the timeout of each one, and a parallel observer consumes the event bus
+looking for drift: loops (excessive repetition), spending without
+progress, and stalls (silence). When it finishes, it produces a readable
+plain-text report (NightReport).
 
-Todos los mecanismos usan solo stdlib: subprocess, threading, time, etc.
+Everything here uses only the stdlib: subprocess, threading, time, etc.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from warden.core.bus import EventBus
 
 @dataclass
 class DriftAlert:
-    """Alerta de drift detectada por el observador."""
+    """A drift alert raised by the observer."""
 
     kind: str  # "loop" | "stall" | "spend_without_progress"
     details: str
@@ -31,16 +31,16 @@ class DriftAlert:
 
 @dataclass
 class NightReport:
-    """Reporte final del NightSprint en texto plano legible."""
+    """Final NightSprint report, in readable plain text."""
 
     task_results: list[dict[str, Any]] = field(default_factory=list)
     drift_alerts: list[DriftAlert] = field(default_factory=list)
     duration: float = 0.0
 
     def to_text(self) -> str:
-        """Genera un reporte legible en texto plano.
+        """Render a readable plain-text report.
 
-        Formato:
+        Format:
             NightSprint report
             ──────────────────
             Duration: Ns
@@ -50,9 +50,9 @@ class NightReport:
               [task-name] exit=1  duration=0.5s  timeout=yes
 
             Drift alerts:
-              loop: repetitivo
-              stall: silencioso
-            (ninguna)
+              loop: repetitive
+              stall: silent
+            (none)
         """
         lines: list[str] = [
             "NightSprint report",
@@ -75,17 +75,17 @@ class NightReport:
             for alert in self.drift_alerts:
                 lines.append(f"  {alert.kind}: {alert.details}")
         else:
-            lines.append("Drift alerts: (ninguna)")
+            lines.append("Drift alerts: (none)")
         return "\n".join(lines)
 
 
 class DriftObserver:
-    """Observador de drift que consume eventos del bus y detecta anomalías.
+    """Drift observer: consumes bus events and detects anomalies.
 
-    Detecciones:
-      - loop: el mismo (actor, type, payload) se repite >= loop_threshold veces.
-      - stall: no hay eventos nuevos desde hace >= stall_seconds (y hubo eventos previos).
-      - spend_without_progress: muchos eventos de gasto sin eventos de progreso.
+    Detections:
+      - loop: the same (actor, type, payload) repeats >= loop_threshold times.
+      - stall: no new events for >= stall_seconds (and there were earlier events).
+      - spend_without_progress: many spend events with no progress events.
     """
 
     PROGRESS_TYPES = frozenset(
@@ -105,7 +105,7 @@ class DriftObserver:
         self._last_seen_seq: int = 0
 
     def poll(self) -> list[DriftAlert]:
-        """Leer eventos nuevos del bus y detectar drift."""
+        """Read new events from the bus and detect drift."""
         alerts: list[DriftAlert] = []
         if self.bus is None:
             return alerts
@@ -119,7 +119,7 @@ class DriftObserver:
         if not new_events:
             return alerts
 
-        # Loop: el mismo (actor, type, payload) repetido >= loop_threshold veces.
+        # Loop: the same (actor, type, payload) repeated >= loop_threshold times.
         triple_counter: Counter[tuple[str, str, str]] = Counter()
         for ev in new_events:
             triple_counter[(ev.actor, ev.type, str(ev.payload))] += 1
@@ -129,13 +129,13 @@ class DriftObserver:
                     DriftAlert(
                         kind="loop",
                         details=(
-                            f"Repetición excesiva: actor={actor}, type={etype} "
-                            f"({count}x en ventana)"
+                            f"Excessive repetition: actor={actor}, type={etype} "
+                            f"({count}x in window)"
                         ),
                     )
                 )
 
-        # Stall: el último evento es más viejo que stall_seconds.
+        # Stall: the last event is older than stall_seconds.
         latest_ts = events[-1].timestamp
         idle = time.time() - latest_ts
         if idle > self.stall_seconds:
@@ -143,13 +143,13 @@ class DriftObserver:
                 DriftAlert(
                     kind="stall",
                     details=(
-                        f"Sin eventos nuevos hace {idle:.1f}s "
-                        f"(umbral {self.stall_seconds:.1f}s)"
+                        f"No new events for {idle:.1f}s "
+                        f"(threshold {self.stall_seconds:.1f}s)"
                     ),
                 )
             )
 
-        # Spend sin progreso: gasto registrado sin ningún evento de progreso.
+        # Spend without progress: spending recorded with no progress event.
         budget_events = [e for e in new_events if e.type in self.BUDGET_TYPES]
         progress_events = [e for e in new_events if e.type in self.PROGRESS_TYPES]
         if len(budget_events) >= 3 and not progress_events:
@@ -157,8 +157,8 @@ class DriftObserver:
                 DriftAlert(
                     kind="spend_without_progress",
                     details=(
-                        f"{len(budget_events)} eventos de gasto "
-                        "sin eventos de progreso"
+                        f"{len(budget_events)} spend events "
+                        "without progress events"
                     ),
                 )
             )
@@ -167,11 +167,11 @@ class DriftObserver:
 
 
 class NightSprint:
-    """Lanza tareas en fan-out estático y monitorea con observador de drift.
+    """Launches tasks in a static fan-out and watches them with a drift observer.
 
-    Todos los subprocess se ejecutan en paralelo; cada uno tiene un timeout.
-    El observador consume el bus de eventos en paralelo detectando drift.
-    Al finalizar, devuelve un NightReport legible.
+    All subprocesses run in parallel; each one has a timeout.
+    The observer consumes the event bus in parallel, looking for drift.
+    When it finishes, it returns a readable NightReport.
     """
 
     def __init__(
@@ -193,7 +193,7 @@ class NightSprint:
         self._alerts_lock = threading.Lock()
 
     def _observer_loop(self) -> None:
-        """Thread loop que consume el bus y detecta drift."""
+        """Thread loop that consumes the bus and detects drift."""
         observer = DriftObserver(self.bus)
         while not self._observer_done.is_set():
             alerts = observer.poll()
@@ -203,22 +203,22 @@ class NightSprint:
             self._observer_done.wait(self.observer_interval)
 
     def run(self) -> NightReport:
-        """Ejecutar todas las tareas y devolver el reporte final.
+        """Run every task and return the final report.
 
         Returns:
-            NightReport con resultados de tareas, alertas de drift y duración.
+            NightReport with task results, drift alerts and duration.
         """
         t0 = time.monotonic()
         self._observer_done.clear()
         self._drift_alerts = []
 
-        # Iniciar observador
+        # Start the observer
         self._observer_thread = threading.Thread(
             target=self._observer_loop, daemon=True
         )
         self._observer_thread.start()
 
-        # Publicar sprint.start
+        # Publish sprint.start
         if self.bus is not None:
             self.bus.publish(
                 actor="sprint",
@@ -226,7 +226,7 @@ class NightSprint:
                 payload={"n_tasks": len(self.tasks), "timeout": self.timeout},
             )
 
-        # Fan-out: iniciar todos los subprocess en paralelo
+        # Fan-out: start every subprocess in parallel
         deadline = t0 + self.timeout
         procs: dict[str, subprocess.Popen] = {}
         task_states: dict[str, dict[str, Any]] = {}
@@ -298,11 +298,11 @@ class NightSprint:
         except KeyboardInterrupt:
             pass  # Let cleanup proceed
 
-        # Finalizar observador y recoger alertas
+        # Stop the observer and collect its alerts
         self._observer_done.set()
         if self._observer_thread:
             self._observer_thread.join(timeout=1.0)
-        # Última llamada al observador para capturar drift post-sprint
+        # One last observer poll to catch post-sprint drift
         if self.bus is not None:
             observer_final = DriftObserver(self.bus)
             self._drift_alerts.extend(observer_final.poll())

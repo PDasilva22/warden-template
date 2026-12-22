@@ -1,76 +1,78 @@
-"""MCP server wrapper: expone herramientas del harness vía MCP SDK v2.
+"""MCP server wrapper: exposes harness tools through the MCP SDK v2.
 
-Import lazy del SDK MCP: si no está instalado, degrade con mensaje claro
-mencionando el extra `pip install warden[mcp]`.
+The MCP SDK is imported lazily: if it is not installed, this degrades with a
+clear message naming the `mcp` extra (`pip install -e '.[mcp]'` from your fork).
 
-Tools expuestos:
-  - run_contract: crea y activa un contrato gobernable.
-  - check_budget: verifica presupuesto restante del contrato.
-  - get_audit: lee eventos del audit trail.
+Exposed tools:
+  - run_contract: creates and activates a governable contract.
+  - check_budget: checks the contract's remaining budget.
+  - get_audit: reads audit trail events.
 
-La clase WardenMCPServer no importa el SDK MCP en la cabecera del módulo
-(ADR-0002: zero-dependency core). El import se realiza dentro de build_sdk_server.
+WardenMCPServer does not import the MCP SDK at module level
+(ADR-0002: zero-dependency core). The import happens in build_sdk_server.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from warden import __version__
+
 
 class MCPSdkMissingError(RuntimeError):
-    """Error claro cuando el SDK MCP no está disponible."""
+    """Clear error for when the MCP SDK is not available."""
 
-    def __init__(self, reason: str = "MCP SDK no instalado") -> None:
+    def __init__(self, reason: str = "MCP SDK not installed") -> None:
         self.reason = reason
         super().__init__(
-            f"{reason}. Instale el extra: pip install 'warden[mcp]'"
+            f"{reason}. Install the extra from your checkout: pip install -e '.[mcp]'"
         )
 
 
 class WardenMCPServer:
-    """Wrapper MCP para las herramientas del harness.
+    """MCP wrapper for the harness tools.
 
     Args:
-        harness: objeto con los métodos run_contract, check_budget, get_audit.
-        sdk: módulo SDK MCP (para tests). Si None, se importa lazy.
-        _force_missing: parámetro solo para tests (simula ausencia del SDK).
+        harness: object with the methods run_contract, check_budget, get_audit.
+        sdk: MCP SDK module (for tests). If None, it is imported lazily.
+        _force_missing: for tests only (simulates a missing SDK).
     """
 
-    # Definición de tools (JSON Schema puro, sin importar el SDK)
+    # Tool definitions (plain JSON Schema, without importing the SDK)
     _TOOLS: list[dict[str, Any]] = [
         {
             "name": "run_contract",
-            "description": "Crea y activa un contrato gobernable para un agente.",
+            "description": "Create and activate a governable contract for an agent.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "purpose": {"type": "string", "description": "Propósito del contrato (por qué)"},
-                    "scope": {"type": "string", "description": "Ámbito (dónde)"},
+                    "purpose": {"type": "string", "description": "Purpose of the contract (why)"},
+                    "scope": {"type": "string", "description": "Scope (where)"},
                     "allowed_effects": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Efectos permitidos",
+                        "description": "Allowed effects",
                     },
                     "forbidden_effects": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Efectos prohibidos",
+                        "description": "Forbidden effects",
                     },
-                    "budget_usd": {"type": "number", "description": "Presupuesto USD"},
-                    "budget_steps": {"type": "integer", "description": "Presupuesto de pasos"},
+                    "budget_usd": {"type": "number", "description": "Budget in USD"},
+                    "budget_steps": {"type": "integer", "description": "Budget in steps"},
                     "success_criteria": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Criterios de éxito",
+                        "description": "Success criteria",
                     },
                     "tools": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Herramientas permitidas",
+                        "description": "Allowed tools",
                     },
                     "timeout_seconds": {
                         "type": "integer",
-                        "description": "Timeout en segundos",
+                        "description": "Timeout in seconds",
                     },
                 },
                 "required": [
@@ -81,30 +83,30 @@ class WardenMCPServer:
         },
         {
             "name": "check_budget",
-            "description": "Verifica si el presupuesto del contrato está dentro de los límites.",
+            "description": "Check whether the contract's budget is within its limits.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "consumed_usd": {
                         "type": "number",
-                        "description": "USD consumidos hasta ahora",
+                        "description": "USD consumed so far",
                     },
                     "consumed_steps": {
                         "type": "integer",
-                        "description": "Pasos consumidos",
+                        "description": "Steps consumed",
                     },
                 },
             },
         },
         {
             "name": "get_audit",
-            "description": "Lee eventos del audit trail para verificación de gobernanza.",
+            "description": "Read audit trail events to verify governance.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "limit": {
                         "type": "integer",
-                        "description": "Máximo de eventos a devolver",
+                        "description": "Maximum number of events to return",
                         "default": 50,
                     },
                 },
@@ -125,14 +127,14 @@ class WardenMCPServer:
 
     @property
     def sdk_available(self) -> bool:
-        """True si el SDK MCP está disponible (inyectado o importable)."""
+        """True if the MCP SDK is available (injected or importable)."""
         if self._sdk is not None:
             return True
         if self._force_missing:
             return False
         if self._mcp_module is not None:
             return True
-        # Lazy check: intentar import sin que se lance error
+        # Lazy check: try the import without letting the error out
         try:
             import mcp as mod  # noqa: F401
             self._mcp_module = mod
@@ -141,41 +143,41 @@ class WardenMCPServer:
             return False
 
     def list_tools(self) -> list[dict[str, Any]]:
-        """Devuelve las definiciones de tools (JSON Schema, no requiere SDK)."""
+        """Return the tool definitions (JSON Schema, no SDK needed)."""
         return list(self._TOOLS)
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Ejecuta una herramienta del harness (dispatch puro, no requiere SDK).
+        """Run a harness tool (pure dispatch, no SDK needed).
 
         Args:
-            name: nombre de la herramienta (run_contract, check_budget, get_audit).
-            arguments: parámetros de la herramienta.
+            name: tool name (run_contract, check_budget, get_audit).
+            arguments: tool parameters.
 
         Returns:
-            Dict con el resultado de la herramienta.
+            Dict with the tool's result.
 
         Raises:
-            KeyError: si el nombre no está en el registro de herramientas.
-            RuntimeError: si el harness no expone el método.
+            KeyError: if the name is not in the tool registry.
+            RuntimeError: if the harness does not expose the method.
         """
         registered = {t["name"] for t in self._TOOLS}
         if name not in registered:
-            raise KeyError(f"Herramienta MCP desconocida: {name!r}")
+            raise KeyError(f"Unknown MCP tool: {name!r}")
         handler = getattr(self.harness, name, None)
         if handler is None:
             raise RuntimeError(
-                f"El harness no expone la herramienta '{name}'. "
-                "Verifique que el objeto harness tenga este método."
+                f"The harness does not expose the tool '{name}'. "
+                "Check that the harness object has this method."
             )
         return self._dispatch(handler, arguments)
 
     @staticmethod
     def _dispatch(handler: Any, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Adapta la llamada al harness según la firma del método.
+        """Adapt the call to the harness to the method's signature.
 
-        - Sin parámetros: handler().
-        - Claves de arguments que coinciden con parámetros nombrados: handler(**arguments).
-        - Un único parámetro posicional: recibe el dict completo de arguments.
+        - No parameters: handler().
+        - Argument keys matching named parameters: handler(**arguments).
+        - A single positional parameter: receives the whole arguments dict.
         """
         import inspect as _inspect
 
@@ -197,38 +199,38 @@ class WardenMCPServer:
         return handler(arguments)
 
     def build_sdk_server(self) -> Any:
-        """Construye el servidor MCP real (v2) con las herramientas registradas.
+        """Build the real MCP server (v2) with the registered tools.
 
-        Si el SDK MCP no está disponible, raises MCPSdkMissingError con
-        mensaje claro que menciona el extra pip install.
+        If the MCP SDK is not available, raises MCPSdkMissingError with a
+        clear message naming the extra to install.
         """
         if not self.sdk_available:
-            raise MCPSdkMissingError("MCP SDK no disponible")
+            raise MCPSdkMissingError("MCP SDK not available")
 
-        # Lazy import del SDK MCP
+        # Lazy import of the MCP SDK
         if self._sdk is not None:
             sdk_mod = self._sdk
         else:
-            import mcp as sdk_mod  # lazy
+            from mcp import server as sdk_mod  # lazy: Server lives in mcp.server
 
-        # Preparar callbacks para el servidor MCP v2
+        # Prepare the callbacks for the MCP v2 server
         on_list_tools = self._make_on_list_tools(sdk_mod)
         on_call_tool = self._make_on_call_tool()
 
-        # El SDK v2 acepta callbacks on_list_tools/on_call_tool en el constructor
+        # SDK v2 takes the on_list_tools/on_call_tool callbacks in the constructor
         server = sdk_mod.Server(
             name="warden",
-            version="0.1.0",
+            version=__version__,
             on_list_tools=on_list_tools,
             on_call_tool=on_call_tool,
         )
         return server
 
     def _make_on_list_tools(self, sdk_mod: Any) -> Any:
-        """Crea el callback on_list_tools (el import de tipos es lazy:
-        solo se resuelve cuando el callback se invoca en un contexto MCP real)."""
+        """Create the on_list_tools callback (types are imported lazily: they are
+        only resolved when the callback is invoked in a real MCP context)."""
 
-        def on_list_tools_impl(*args, **kwargs):
+        async def on_list_tools_impl(*args, **kwargs):
             try:
                 from mcp.types import ListToolsResult
                 ToolCls = None
@@ -256,13 +258,13 @@ class WardenMCPServer:
         return on_list_tools_impl
 
     def _make_on_call_tool(self) -> Any:
-        """Crea el callback on_call_tool que dispatcha al harness.
+        """Create the on_call_tool callback, which dispatches to the harness.
 
-        Los tipos del SDK se importan dentro del impl (lazy): en pruebas
-        con SDK falso el callback nunca se invoca y no se necesita el real.
+        The SDK types are imported inside the impl (lazy): in tests with a
+        fake SDK the callback is never invoked and the real one is not needed.
         """
 
-        def on_call_tool_impl(_ctx, request):
+        async def on_call_tool_impl(_ctx, request):
             from mcp.types import CallToolResult, TextContent
 
             name = request.name
@@ -281,10 +283,10 @@ class WardenMCPServer:
 
         return on_call_tool_impl
 
-    # -- fallback para tests con SDK falso (cuando no se inyecta) -----------
+    # -- fallback for tests with a fake SDK (when it is not injected) -------
 
     class _FallbackTool:
-        """Tool fake para cuando el SDK MCP no está instalado."""
+        """Fake tool for when the MCP SDK is not installed."""
 
         def __init__(
             self, name: str, description: str, inputSchema: dict[str, Any]
@@ -293,19 +295,22 @@ class WardenMCPServer:
             self.description = description
             self.inputSchema = inputSchema
 
-    # -- serve (punto de entrada) ------------------------------------------
+    # -- serve (entry point) -----------------------------------------------
 
     def serve(self, transport: str = "stdio") -> None:
-        """Ejecuta el servidor MCP (stdio o SSE).
+        """Run the MCP server over stdio (the only supported transport).
 
-        Si el SDK no está disponible, raises MCPSdkMissingError.
+        Any other transport raises ValueError.
+        If the SDK is not available, raises MCPSdkMissingError.
         """
+        if transport != "stdio":
+            raise ValueError(f"Unsupported MCP transport: {transport!r} (only 'stdio')")
         if not self.sdk_available:
-            raise MCPSdkMissingError("MCP SDK no disponible para serve")
+            raise MCPSdkMissingError("MCP SDK not available for serve")
 
         server = self.build_sdk_server()
-        # El SDK v2 Server.run requiere streams de bajo nivel; en producción
-        # usaría runner.run() o streamable_http_app(). Para simplificar:
+        # Server.run in SDK v2 needs low-level streams; in production you would
+        # use runner.run() or streamable_http_app(). To keep it simple:
         if hasattr(server, "run"):
             from mcp.server.stdio import stdio_server
             import asyncio

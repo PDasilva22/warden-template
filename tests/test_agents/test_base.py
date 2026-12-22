@@ -1,7 +1,7 @@
 """Tests for BaseAgent ABC + AgentResult dataclass.
 
-El agente NUNCA ejecuta efectos directamente: emite intenciones que
-el runner valida (patrón ESAA: intentos -> validación -> ejecución).
+The agent NEVER executes effects directly: it emits intentions that the
+runner validates (ESAA pattern: intentions -> validation -> execution).
 """
 
 import pytest
@@ -58,13 +58,13 @@ class TestBaseAgentABC:
         assert r.metrics["steps"] == 1
 
     def test_run_is_abstract_method(self):
-        """Verificar que run() está marcado como abstracto (no hay body por defecto)."""
+        """run() is marked as abstract (there is no default body)."""
         import inspect
 
         assert inspect.isabstract(BaseAgent)
 
     def test_emits_intent_via_bus(self):
-        """Un agente que acepta un bus debe poder emitir intenciones."""
+        """An agent that accepts a bus must be able to emit intentions."""
         from warden.core.bus import EventBus
         import tempfile, pathlib
 
@@ -84,7 +84,7 @@ class TestBaseAgentABC:
             assert received[0] == "intent.proposal"
 
     def test_intent_uses_bus_publish(self):
-        """Emitir intención debe llamar a bus.publish."""
+        """Emitting an intention must call bus.publish."""
         from warden.core.bus import EventBus
         import tempfile, pathlib
 

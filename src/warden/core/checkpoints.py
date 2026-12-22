@@ -1,22 +1,21 @@
-"""Shadow checkpoints: instantáneas físicas baratas del árbol de trabajo.
+"""Shadow checkpoints: cheap physical snapshots of the working tree.
 
-Idea destilada (no copiada): un checkpoint "shadow" es una copia física
-completa del árbol, no un delta. Es barato de escribir, fácil de verificar
-por digest, y el rewind es determinista: restaura el árbol EXACTO del
-snapshot y elimina todo lo creado después. Las operaciones de gobernanza
-necesitan un "undo" honesto del workspace, no un log de intenciones.
+Distilled idea (not copied): a "shadow" checkpoint is a full physical copy
+of the tree, not a delta. It is cheap to write, easy to verify by digest,
+and rewind is deterministic: it restores the EXACT tree of the snapshot
+and removes everything created afterwards. Governance operations need an
+honest "undo" of the workspace, not a log of intentions.
 
-Reglas de diseño:
-- El almacén de checkpoints vive dentro del propio árbol
-  (`.warden-shadow/`) pero está EXCLUIDO de los walks: un snapshot nunca
-  se copia a sí mismo.
-- `.git` de la raíz se excluye igual: la historia versionada vive en otro
-  sitio y rewind nunca la toca.
-- Los symlinks se respetan, no se siguen: se copian como symlinks con su
-  target exacto. Un symlink a un directorio NO se recorre.
-- Cada snapshot guarda un digest SHA-256 del árbol (tipo + ruta + hash de
-  contenido por archivo, target por symlink). rewind verifica al final que
-  el árbol restaurado reproduce ese digest: o es exacto, o falla.
+Design rules:
+- The checkpoint store lives inside the tree itself (`.warden-shadow/`)
+  but is EXCLUDED from walks: a snapshot never copies itself.
+- The root `.git` is excluded too: versioned history lives elsewhere and
+  rewind never touches it.
+- Symlinks are respected, not followed: they are copied as symlinks with
+  their exact target. A symlink to a directory is NOT walked.
+- Each snapshot stores a SHA-256 digest of the tree (type + path + content
+  hash per file, target per symlink). rewind checks at the end that the
+  restored tree reproduces that digest: either it is exact, or it fails.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-#: Nombre por defecto del almacén interno de checkpoints.
+#: Default name of the internal checkpoint store.
 DEFAULT_STORE_NAME = ".warden-shadow"
 
 _NAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -38,20 +37,20 @@ _RESERVED_NAMES = {".", "..", ".git"}
 
 
 class CheckpointError(Exception):
-    """Base de los errores de checkpoints."""
+    """Base class for checkpoint errors."""
 
 
 class CheckpointNotFound(CheckpointError):
-    """El checkpoint pedido no existe."""
+    """The requested checkpoint does not exist."""
 
 
 class CheckpointExists(CheckpointError):
-    """Ya existe un checkpoint con ese nombre (no se pisca en silencio)."""
+    """A checkpoint with that name already exists (never silently overwritten)."""
 
 
 @dataclass
 class CheckpointInfo:
-    """Metadatos de un checkpoint: identidad, conteos y digest del árbol."""
+    """Checkpoint metadata: identity, counts and tree digest."""
 
     name: str
     path: Path
@@ -70,14 +69,14 @@ def _hash_file(p: Path) -> str:
 
 
 class ShadowCheckpointer:
-    """Snapshot/rewind físico de un árbol de trabajo.
+    """Physical snapshot/rewind of a working tree.
 
-    Uso::
+    Usage::
 
-        ckpt = ShadowCheckpointer(Path("/mi/proyecto"))
-        info = ckpt.snapshot("antes-del-refactor")
+        ckpt = ShadowCheckpointer(Path("/my/project"))
+        info = ckpt.snapshot("before-refactor")
         ...
-        ckpt.rewind("antes-del-refactor")  # árbol exacto, basura fuera
+        ckpt.rewind("before-refactor")  # exact tree, leftovers gone
     """
 
     def __init__(self, dir: Path | str, store_name: str = DEFAULT_STORE_NAME):
@@ -87,10 +86,10 @@ class ShadowCheckpointer:
         self.store_dir = self.root / store_name
         self._store_name = store_name
 
-    # -- API pública ---------------------------------------------------------
+    # -- public API ----------------------------------------------------------
 
     def snapshot(self, name: str) -> CheckpointInfo:
-        """Copia física del árbol (excluye .git y el almacén) + digest."""
+        """Physical copy of the tree (excludes .git and the store) + digest."""
         self._validate_name(name)
         dest = self.store_dir / name
         if dest.exists():
@@ -128,10 +127,10 @@ class ShadowCheckpointer:
         )
 
     def rewind(self, name: str) -> CheckpointInfo:
-        """Restaura el árbol exacto del checkpoint y elimina lo creado después.
+        """Restore the checkpoint's exact tree and remove what was created later.
 
-        Falla (CheckpointError) si el árbol restaurado no reproduce el digest
-        del snapshot: el rewind es exacto o no es.
+        Fails (CheckpointError) if the restored tree does not reproduce the
+        snapshot digest: a rewind is exact or it is nothing.
         """
         self._validate_name(name)
         snap_dir = self.store_dir / name
@@ -145,8 +144,8 @@ class ShadowCheckpointer:
         current_entries = self._walk_tree()
         current_map = {rel: (kind, extra) for kind, rel, extra in current_entries}
 
-        # 1) Eliminar lo creado después (lo que no está en el snapshot).
-        #    De más profundo a menos para que los dirs queden vacíos.
+        # 1) Remove what was created later (whatever is not in the snapshot).
+        #    Deepest first, so that directories end up empty.
         extras = sorted(
             (rel for rel in current_map if rel not in snap_map),
             key=lambda r: r.count(os.sep),
@@ -163,7 +162,7 @@ class ShadowCheckpointer:
                 except FileNotFoundError:
                     pass
 
-        # 2) Restaurar lo que falta, cambió o mudou de tipo.
+        # 2) Restore what is missing, changed or switched type.
         for rel, (kind, extra) in snap_map.items():
             p = self.root / rel
             cur = current_map.get(rel)
@@ -173,9 +172,9 @@ class ShadowCheckpointer:
                 elif kind == "link" and cur[1] != extra:
                     p.unlink()
                     os.symlink(extra, p)
-                # file/link idénticos: no se toca (rewind sin mutations)
+                # identical file/link: leave it alone (rewind without mutations)
                 continue
-            # Tipo distinto o ausente: limpiar y recrear desde el snapshot.
+            # Different type or missing: clean up and recreate from the snapshot.
             if cur is not None:
                 if cur[0] == "dir":
                     shutil.rmtree(p, ignore_errors=True)
@@ -193,7 +192,7 @@ class ShadowCheckpointer:
                 p.parent.mkdir(parents=True, exist_ok=True)
                 os.symlink(extra, p)
 
-        # 3) Verificación final: el digest del árbol restaurado debe matchear.
+        # 3) Final check: the digest of the restored tree must match.
         final_entries = self._walk_tree()
         final_digest = self._digest(final_entries)
         if final_digest != meta["digest"]:
@@ -207,7 +206,7 @@ class ShadowCheckpointer:
         )
 
     def list(self) -> list[str]:
-        """Nombres de checkpoints disponibles, ordenados."""
+        """Names of the available checkpoints, sorted."""
         if not self.store_dir.is_dir():
             return []
         return sorted(p.name for p in self.store_dir.iterdir() if p.is_dir())
@@ -222,16 +221,16 @@ class ShadowCheckpointer:
             raise ValueError(f"Invalid checkpoint name: {name!r}")
 
     def _walk_tree(self) -> list[tuple[str, str, str]]:
-        """Walk del árbol gobernado: excluye .git de la raíz y el almacén."""
+        """Walk the governed tree: excludes the root .git and the store."""
         skip = frozenset({self.store_dir, self.root / ".git"})
         return self._walk(self.root, skip=skip)
 
     def _walk(self, root: Path, skip: frozenset[Path]) -> list[tuple[str, str, str]]:
-        """Devuelve (kind, relpath, extra) ordenado por relpath.
+        """Return (kind, relpath, extra) sorted by relpath.
 
-        kind ∈ {dir, file, link}; extra = hash de contenido (file) o target
-        del symlink (link). Los symlinks se inspeccionan ANTES de tipo:
-        nunca se siguen ni se recorren.
+        kind ∈ {dir, file, link}; extra = content hash (file) or symlink
+        target (link). Symlinks are inspected BEFORE the type: they are
+        never followed nor walked.
         """
         entries: list[tuple[str, str, str]] = []
         stack = [root]
@@ -259,6 +258,6 @@ class ShadowCheckpointer:
 
     @staticmethod
     def _digest(entries: list[tuple[str, str, str]]) -> str:
-        """SHA-256 determinista del árbol: tipo + ruta + contenido/target."""
+        """Deterministic SHA-256 of the tree: type + path + content/target."""
         lines = sorted(f"{kind}:{rel}:{extra}" for kind, rel, extra in entries)
         return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()

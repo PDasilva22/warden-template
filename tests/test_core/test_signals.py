@@ -1,4 +1,4 @@
-"""Tests del inbox HOTL no bloqueante (señales + exactly-once)."""
+"""Tests for the non-blocking HOTL inbox (signals + exactly-once)."""
 
 import pytest
 
@@ -18,10 +18,10 @@ def inbox(tmp_path):
 
 
 class TestPost:
-    def test_post_returns_signal_pendiente(self, inbox):
+    def test_post_returns_pending_signal(self, inbox):
         sig = inbox.post(sender="user", payload={"action": "deploy"})
         assert isinstance(sig, Signal)
-        assert sig.state == SignalState.PENDIENTE
+        assert sig.state == SignalState.PENDING
         assert sig.sender == "user"
         assert sig.payload == {"action": "deploy"}
         assert sig.id
@@ -42,12 +42,12 @@ class TestPost:
 
 
 class TestDrain:
-    def test_drain_returns_pending_and_marks_en_proceso(self, inbox):
+    def test_drain_returns_pending_and_marks_in_progress(self, inbox):
         s1 = inbox.post(sender="a")
         s2 = inbox.post(sender="b")
         batch = inbox.drain()
         assert [s.id for s in batch] == [s1.id, s2.id]
-        assert all(s.state == SignalState.EN_PROCESO for s in batch)
+        assert all(s.state == SignalState.IN_PROGRESS for s in batch)
 
     def test_drain_is_non_blocking_when_empty(self, inbox):
         assert inbox.drain() == []
@@ -66,12 +66,12 @@ class TestDrain:
 
 
 class TestConfirm:
-    def test_confirm_marks_aplicado(self, inbox):
+    def test_confirm_marks_applied(self, inbox):
         sig = inbox.post(sender="u")
         inbox.drain()
         out = inbox.confirm(sig.id)
-        assert out.state == SignalState.APLICADO
-        assert inbox.get(sig.id).state == SignalState.APLICADO
+        assert out.state == SignalState.APPLIED
+        assert inbox.get(sig.id).state == SignalState.APPLIED
 
     def test_confirm_records_effect(self, inbox):
         sig = inbox.post(sender="u")
@@ -83,9 +83,9 @@ class TestConfirm:
         sig = inbox.post(sender="u")
         inbox.drain()
         inbox.confirm(sig.id)
-        inbox.confirm(sig.id)  # segunda vez: no duplica efecto
+        inbox.confirm(sig.id)  # second time: the effect is not duplicated
         assert inbox.effects.keys() == {sig.id}
-        assert inbox.get(sig.id).state == SignalState.APLICADO
+        assert inbox.get(sig.id).state == SignalState.APPLIED
 
     def test_confirm_without_drain_fails(self, inbox):
         sig = inbox.post(sender="u")
@@ -103,11 +103,11 @@ class TestPersistence:
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u", payload={"x": 1})
         inbox.drain()
-        # "crash": nueva instancia sobre el mismo log
+        # "crash": new instance over the same log
         inbox2 = SignalInbox(path=path)
         restored = inbox2.get(sig.id)
         assert restored is not None
-        assert restored.state == SignalState.EN_PROCESO
+        assert restored.state == SignalState.IN_PROGRESS
         assert restored.payload == {"x": 1}
 
     def test_all_and_pending(self, inbox):
@@ -138,19 +138,19 @@ class TestEffectLog:
 
 
 class TestCrashRecovery:
-    def test_effect_recorded_before_crash_recovers_aplicado(self, tmp_path):
+    def test_effect_recorded_before_crash_recovers_applied(self, tmp_path):
         path = tmp_path / "signals.jsonl"
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u")
         inbox.drain()
-        # el efecto se ejecutó y se registró, pero crasheamos antes de confirm
+        # the effect ran and was recorded, but we crashed before confirm
         inbox.effects.record(sig.id)
         del inbox
-        # tras el crash: recover() reconcilia sin re-ejecutar
+        # after the crash: recover() reconciles without re-running
         inbox2 = SignalInbox(path=path)
         moved = inbox2.recover()
         assert [s.id for s in moved] == [sig.id]
-        assert inbox2.get(sig.id).state == SignalState.APLICADO
+        assert inbox2.get(sig.id).state == SignalState.APPLIED
         assert inbox2.in_doubt() == []
 
     def test_effect_missing_becomes_in_doubt(self, tmp_path):
@@ -158,7 +158,7 @@ class TestCrashRecovery:
         inbox = SignalInbox(path=path)
         sig = inbox.post(sender="u")
         inbox.drain()
-        # crasheamos sin registrar el efecto: estado desconocido
+        # we crashed without recording the effect: unknown state
         del inbox
         inbox2 = SignalInbox(path=path)
         inbox2.recover()
@@ -173,16 +173,16 @@ class TestCrashRecovery:
         del inbox
         inbox2 = SignalInbox(path=path)
         inbox2.recover()
-        # revisión humana decide aplicar
+        # human review decides to apply it
         inbox2.confirm(sig.id)
-        assert inbox2.get(sig.id).state == SignalState.APLICADO
+        assert inbox2.get(sig.id).state == SignalState.APPLIED
 
     def test_recover_leaves_pending_alone(self, tmp_path):
         path = tmp_path / "signals.jsonl"
         inbox = SignalInbox(path=path)
-        sig = inbox.post(sender="u")  # nunca drenada
+        sig = inbox.post(sender="u")  # never drained
         del inbox
         inbox2 = SignalInbox(path=path)
         moved = inbox2.recover()
         assert moved == []
-        assert inbox2.get(sig.id).state == SignalState.PENDIENTE
+        assert inbox2.get(sig.id).state == SignalState.PENDING

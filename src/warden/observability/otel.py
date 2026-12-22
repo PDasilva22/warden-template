@@ -85,9 +85,9 @@ class OTelProvider:
             from opentelemetry import trace as otel_trace
         except ImportError:
             warnings.warn(
-                "opentelemetry no está instalado; usando NoOpProvider "
-                "(tracing desactivado). Instala 'warden[observability]' "
-                "para trazas reales.",
+                "opentelemetry is not installed; using NoOpProvider "
+                "(tracing disabled). Install the '.[observability]' extra "
+                "for real traces.",
                 stacklevel=2,
             )
             return NoOpProvider()
@@ -99,7 +99,7 @@ class OTelProvider:
             return provider
         except Exception as exc:  # backend present but broken: degrade
             warnings.warn(
-                f"backend OTel inaccesible ({exc}); degradando a NoOpProvider",
+                f"OTel backend unavailable ({exc}); falling back to NoOpProvider",
                 stacklevel=2,
             )
             return NoOpProvider()

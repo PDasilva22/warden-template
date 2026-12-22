@@ -1,9 +1,10 @@
-"""Anthropic provider con import lazy del SDK y cliente inyectable para tests.
+"""Anthropic provider with lazy SDK import and an injectable client for tests.
 
-Mismo patrón que providers.openai (ADR-0002): el SDK `anthropic` solo se
-importa dentro del constructor si no se inyecta cliente. `MockAnthropicClient`
-imita el shape real (messages.create -> content[].text + usage) y responde
-de forma determinista: tests sin red ni API keys.
+Same pattern as providers.openai (ADR-0002): the `anthropic` SDK is only
+imported in the constructor, and only if no client is injected.
+`MockAnthropicClient` mimics the real shape (messages.create ->
+content[].text + usage) and answers deterministically: tests need no
+network or API keys.
 """
 
 from __future__ import annotations
@@ -14,16 +15,16 @@ from typing import Any
 
 from warden.providers.base import BaseProvider, ProviderResult
 
-# Precio de referencia por 1M de tokens (USD). Conservador por defecto.
+# Reference price per 1M tokens (USD). Conservative by default.
 _DEFAULT_PRICE_PER_1M = {"input": 3.00, "output": 15.00}
 _DEFAULT_MODEL = "claude-3-5-haiku-latest"
 
 
 class MockAnthropicClient:
-    """Cliente falso determinista con la superficie de anthropic.Anthropic.
+    """Deterministic fake client with the surface of anthropic.Anthropic.
 
-    `messages.create` consume la siguiente respuesta de la lista (cíclica).
-    Token counts fijos si se pasan; si no, estimación determinista.
+    `messages.create` consumes the next response in the list (cyclic).
+    Token counts are fixed if given; otherwise, a deterministic estimate.
     """
 
     def __init__(
@@ -41,7 +42,7 @@ class MockAnthropicClient:
         self.messages = types.SimpleNamespace(create=self.create)
 
     def create(self, *, model: str, max_tokens: int, messages: list[dict[str, str]], **kwargs: Any):
-        """Imita anthropic.messages.create. Registra la última llamada."""
+        """Mimic anthropic.messages.create. Records the last call."""
         self.call_count += 1
         self.last_call = {
             "model": model,
@@ -60,16 +61,16 @@ class MockAnthropicClient:
 
 
 class AnthropicProvider(BaseProvider):
-    """Provider de Anthropic: messages API con tracking de tokens.
+    """Anthropic provider: messages API with token tracking.
 
     Args:
-        client: cliente del SDK (o MockAnthropicClient). Si es None, se
-            instancia el SDK real con import lazy (ImportError claro si
-            no está instalado).
-        model: modelo por defecto para generate().
-        api_key: key para el cliente real (solo si client is None).
-        max_tokens: límite por defecto de tokens de salida.
-        price_per_1m: override del price book para este provider.
+        client: SDK client (or MockAnthropicClient). If None, the real SDK
+            is instantiated with a lazy import (clear ImportError if it is
+            not installed).
+        model: default model for generate().
+        api_key: key for the real client (only if client is None).
+        max_tokens: default output token limit.
+        price_per_1m: price book override for this provider.
     """
 
     def __init__(
@@ -89,13 +90,13 @@ class AnthropicProvider(BaseProvider):
 
     @staticmethod
     def _build_sdk_client(api_key: str | None) -> Any:
-        """Import lazy del SDK anthropic con error claro si no está instalado."""
+        """Lazy import of the anthropic SDK, with a clear error if missing."""
         try:
-            import anthropic  # lazy: solo aquí se carga el SDK
+            import anthropic  # lazy: the SDK is only loaded here
         except ImportError as exc:
             raise ImportError(
-                "El provider Anthropic requiere el SDK 'anthropic'. "
-                "Instala el extra: pip install 'warden[providers]'"
+                "The Anthropic provider requires the 'anthropic' SDK. "
+                "Install the extra from your checkout: pip install -e '.[providers]'"
             ) from exc
         return anthropic.Anthropic(api_key=api_key)
 
@@ -104,11 +105,11 @@ class AnthropicProvider(BaseProvider):
         return "anthropic"
 
     def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> ProviderResult:
-        """Llama a messages.create y devuelve ProviderResult.
+        """Call messages.create and return a ProviderResult.
 
-        Anthropic espera max_tokens obligatorio; si no se pasa en kwargs,
-        se usa el default del provider. El contenido (lista de bloques) se
-        concatena en un único string.
+        Anthropic requires max_tokens; if it is not in kwargs, the provider's
+        default is used. The content (a list of blocks) is concatenated into
+        a single string.
         """
         model = kwargs.pop("model", self._model)
         max_tokens = kwargs.pop("max_tokens", self._max_tokens)

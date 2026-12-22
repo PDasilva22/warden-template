@@ -1,4 +1,4 @@
-"""Tests de la cascada de decisiones (CheapProvider + CascadeDecisionProvider)."""
+"""Tests for the decision cascade (CheapProvider + CascadeDecisionProvider)."""
 
 import pytest
 
@@ -12,7 +12,7 @@ from warden.core.decisions import (
 
 
 class FakeProvider:
-    """Proveedor de test: devuelve una decisión con confianza fija."""
+    """Test provider: returns a decision with fixed confidence."""
 
     def __init__(self, name: str, option: str, confidence: float, options=None):
         self.name = name
@@ -52,7 +52,7 @@ class TestCheapProvider:
 
     def test_lexical_match_wins(self):
         p = CheapProvider()
-        d = p.choose(None, "¿debo hacer deploy a producción?", ["deploy", "rollback"])
+        d = p.choose(None, "should I deploy to production?", ["deploy", "rollback"])
         assert d.option == "deploy"
         assert d.decided_by == "cheap"
         assert d.confidence > 0.5
@@ -86,7 +86,7 @@ class TestCascade:
         assert expensive.calls == 0
 
     def test_escalates_when_cheap_is_uncertain(self):
-        cheap = FakeProvider("cheap", "deploy", 0.5)  # confianza < umbral
+        cheap = FakeProvider("cheap", "deploy", 0.5)  # confidence < threshold
         expensive = FakeProvider("llm", "deploy", 0.9)
         casc = CascadeDecisionProvider([cheap, expensive], threshold=0.7)
         d = casc.choose(None, "xyz", ["deploy", "rollback"])
@@ -123,8 +123,8 @@ class TestCascade:
 
             def choose(self, state, question, options):
                 return Decision(
-                    option="zzz-fuera",
-                    probabilities={"zzz-fuera": 1.0},
+                    option="zzz-outside",
+                    probabilities={"zzz-outside": 1.0},
                     decided_by=self.name,
                 )
 
@@ -137,7 +137,7 @@ class TestCascade:
             name = "bad"
 
             def choose(self, state, question, options):
-                return "no-es-decision"
+                return "not-a-decision"
 
         casc = CascadeDecisionProvider([Bad()], threshold=0.5)
         with pytest.raises(DecisionError):

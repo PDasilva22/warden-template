@@ -1,8 +1,8 @@
-"""Tests para WardenMCPServer: wrapper MCP con import lazy y degrade claro.
+"""Tests for WardenMCPServer: MCP wrapper with lazy import and clear degradation.
 
-Se usa un FakeSDK inyectado (sin red, sin servidor real) alineado con la
-API del SDK MCP v2 (Server(name, version, on_list_tools=..., on_call_tool=...))
-y un FakeHarness que simula las capacidades del runner gobernable.
+They use an injected FakeSDK (no network, no real server) aligned with the
+MCP SDK v2 API (Server(name, version, on_list_tools=..., on_call_tool=...))
+and a FakeHarness that simulates the capabilities of the governed runner.
 """
 
 import inspect
@@ -16,7 +16,7 @@ from warden.mcp_serve.server import (
 
 
 class FakeHarness:
-    """Harness de prueba con las tres capacidades expuestas como tools."""
+    """Test harness with the three capabilities exposed as tools."""
 
     def __init__(self):
         self.calls: list[tuple[str, dict]] = []
@@ -35,7 +35,7 @@ class FakeHarness:
 
 
 class FakeTool:
-    """Imita mcp.types.Tool: name, description, inputSchema."""
+    """Mimics mcp.types.Tool: name, description, inputSchema."""
 
     def __init__(self, name, description, inputSchema):
         self.name = name
@@ -44,7 +44,7 @@ class FakeTool:
 
 
 class FakeServer:
-    """Imita mcp.server.Server v2: registra callbacks en el constructor."""
+    """Mimics mcp.server.Server v2: registers callbacks in the constructor."""
 
     def __init__(self, name, *, version="", on_list_tools=None, on_call_tool=None, **kwargs):
         self.name = name
@@ -54,10 +54,10 @@ class FakeServer:
 
 
 class FakeSDK:
-    """SDK MCP falso con la superficie que usa el wrapper (Tool + Server).
+    """Fake MCP SDK with the surface the wrapper uses (Tool + Server).
 
-    FakeSDK.Server es un subclase que registra cada instancia en .servers,
-    imitando cómo el wrapper instancia el Server real del SDK.
+    FakeSDK.Server is a subclass that records each instance in .servers,
+    mimicking how the wrapper instantiates the SDK's real Server.
     """
 
     def __init__(self):
@@ -90,7 +90,7 @@ def server(harness, sdk):
 
 class TestLazyImport:
     def test_no_top_level_mcp_import(self):
-        """El módulo no debe importar 'mcp' en la cabecera (ADR-0002)."""
+        """The module must not import 'mcp' at the top (ADR-0002)."""
         import warden.mcp_serve.server as mod
 
         src = inspect.getsource(mod)
@@ -112,7 +112,7 @@ class TestToolListing:
             assert isinstance(t["inputSchema"], dict)
 
     def test_build_sdk_server_registers_callbacks(self, server, sdk):
-        """build_sdk_server crea un Server v2 con callbacks on_list_tools/on_call_tool."""
+        """build_sdk_server creates a v2 Server with on_list_tools/on_call_tool callbacks."""
         mcp_server = server.build_sdk_server()
         assert mcp_server is not None
         assert len(sdk.servers) == 1
@@ -141,7 +141,7 @@ class TestToolDispatch:
             server.call_tool("delete_everything", {})
 
     def test_call_tool_without_harness_capability(self, sdk):
-        """Harness sin el método -> error claro, no AttributeError cruda."""
+        """Harness without the method -> clear error, not a raw AttributeError."""
 
         class PartialHarness:
             pass
@@ -153,14 +153,14 @@ class TestToolDispatch:
 
 class TestDegrade:
     def test_sdk_missing_raises_clear_error(self, harness):
-        """Sin SDK MCP inyectado y sin 'mcp' instalable -> error claro."""
+        """No injected MCP SDK and no installable 'mcp' -> clear error."""
         server = WardenMCPServer(harness=harness, sdk=None, _force_missing=True)
         assert server.sdk_available is False
         with pytest.raises(MCPSdkMissingError, match="mcp"):
             server.build_sdk_server()
 
     def test_list_tools_works_without_sdk(self, harness):
-        """list_tools/call_tool no dependen del SDK: funcionan sin él."""
+        """list_tools/call_tool do not depend on the SDK: they work without it."""
         server = WardenMCPServer(harness=harness, sdk=None, _force_missing=True)
         tools = server.list_tools()
         assert len(tools) == 3

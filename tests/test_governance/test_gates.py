@@ -75,7 +75,7 @@ class TestEmpiricalGate:
         result = gate.evaluate(parent, candidate, cost_delta=0.05)
         assert result.passed is True
         assert result.g1_significance == pytest.approx(1.0)
-        # 0.1 de mejora por 0.05 de coste = 2.0 de valor por unidad de coste
+        # 0.1 improvement for 0.05 cost = 2.0 value per unit of cost
         assert result.g2_value_per_cost == pytest.approx(2.0)
         assert result.mean_delta == pytest.approx(0.1)
 
@@ -97,7 +97,7 @@ class TestEmpiricalGate:
 
     def test_expensive_candidate_fails_g2(self):
         parent = [0.5] * 20
-        candidate = [0.6] * 20  # mejora clara y significativa
+        candidate = [0.6] * 20  # clear, significant improvement
         gate = EmpiricalGate(GateConfig(g1_min_significance=0.9,
                                         g2_max_cost_per_unit=1.0))
         result = gate.evaluate(parent, candidate, cost_delta=100.0)
@@ -128,12 +128,12 @@ class TestEmpiricalGate:
         wide_alpha = EmpiricalGate(GateConfig(alpha=0.5, seed=3))
         r_narrow = narrow_alpha.evaluate(parent, candidate, cost_delta=0.1)
         r_wide = wide_alpha.evaluate(parent, candidate, cost_delta=0.1)
-        # alpha menor = intervalo de confianza más amplio
+        # smaller alpha = wider confidence interval
         assert r_narrow.ci_high - r_narrow.ci_low > r_wide.ci_high - r_wide.ci_low
 
     def test_split_discipline_val_decides_test_reports(self):
-        # val idéntico (debería fallar G1) pero test muestra mejora:
-        # el veredicto NO debe cambiar — solo se reporta.
+        # identical val (should fail G1) but test shows an improvement:
+        # the verdict must NOT change — it is only reported.
         val = [0.5, 0.4, 0.6, 0.55] * 5
         test_parent = [0.5] * 10
         test_candidate = [0.9] * 10
@@ -145,10 +145,10 @@ class TestEmpiricalGate:
         assert result.passed is False
         assert result.test_report is not None
         assert result.test_report["mean_delta"] == pytest.approx(0.4)
-        assert "no deciden" in result.test_report["note"]
+        assert "do not decide" in result.test_report["note"]
 
     def test_split_discipline_test_cannot_rescue(self):
-        # val pasa con claridad; test mediocre tampoco puede hundirlo.
+        # val passes clearly; a mediocre test set cannot sink it either.
         val_parent = [0.5] * 20
         val_candidate = [0.6] * 20
         gate = EmpiricalGate(GateConfig(g1_min_significance=0.9,
