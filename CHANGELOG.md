@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may change the API.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-23
 
 First release.
 
@@ -32,3 +32,5 @@ First release.
 - A hash chain does not reveal a changed or truncated tail unless you keep the last hash elsewhere.
 - The sandbox module is a policy layer, not isolation.
 - The runner does not enforce a contract's `scope`, `timeout_seconds`, `success_criteria` or `approval_required`.
+
+[0.1.0]: https://github.com/PDasilva22/warden-template/releases/tag/v0.1.0
