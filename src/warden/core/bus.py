@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -150,12 +151,36 @@ class EventBus:
             self._rotate()
 
     def _rotate(self) -> None:
-        """Cut the log into a new segment when it exceeds max_bytes."""
+        """Cut the log into a new segment when it exceeds max_bytes.
+
+        The timestamp in the name is bumped past the previous segment's, so two
+        rotations within the same second never overwrite each other.
+        """
         ts = int(time.time())
+        previous = self._rotated_segments()
+        if previous:
+            ts = max(ts, previous[-1][0] + 1)
         rotated = self.path.with_suffix(f".{ts}.jsonl")
         self.path.rename(rotated)
         # Start a fresh segment; the chain continues from the last hash.
         self.path.touch()
+
+    def _rotated_segments(self) -> list[tuple[int, Path]]:
+        """Rotated segments of this log as (timestamp, path), oldest first."""
+        pattern = re.compile(re.escape(self.path.stem) + r"\.(\d+)\.jsonl")
+        found = []
+        for candidate in self.path.parent.iterdir():
+            match = pattern.fullmatch(candidate.name)
+            if match:
+                found.append((int(match.group(1)), candidate))
+        return sorted(found)
+
+    def _read_lines(self) -> Iterator[str]:
+        """Every line of the log: rotated segments first, then the live file."""
+        for path in [*(p for _, p in self._rotated_segments()), self.path]:
+            if path.exists():
+                with open(path, encoding="utf-8") as fh:
+                    yield from fh
 
     def _notify(self, event: Event) -> None:
         for handler in self._subscribers.get(event.type, []):
@@ -181,26 +206,23 @@ class EventBus:
         self._events = []
         self._seq = 0
         self._prev_hash = self.GENESIS_HASH
-        if not self.path.exists():
-            return self._events
-        with open(self.path, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                event = Event.from_json(line)
-                # Chain verification: prev_hash must match the last event.
-                if event.prev_hash != self._prev_hash:
-                    raise ValueError(
-                        f"Hash chain broken at seq {event.seq}: "
-                        f"expected prev_hash {self._prev_hash}, got {event.prev_hash}"
-                    )
-                # Hash self-consistency.
-                if event.hash and event.hash != hash_event(event):
-                    raise ValueError(f"Event payload tampered at seq {event.seq}")
-                self._events.append(event)
-                self._prev_hash = event.hash
-                self._seq = event.seq + 1
+        for line in self._read_lines():
+            line = line.strip()
+            if not line:
+                continue
+            event = Event.from_json(line)
+            # Chain verification: prev_hash must match the last event.
+            if event.prev_hash != self._prev_hash:
+                raise ValueError(
+                    f"Hash chain broken at seq {event.seq}: "
+                    f"expected prev_hash {self._prev_hash}, got {event.prev_hash}"
+                )
+            # Hash self-consistency.
+            if event.hash and event.hash != hash_event(event):
+                raise ValueError(f"Event payload tampered at seq {event.seq}")
+            self._events.append(event)
+            self._prev_hash = event.hash
+            self._seq = event.seq + 1
         return self._events
 
     def events(self, type: str | None = None) -> list[Event]:

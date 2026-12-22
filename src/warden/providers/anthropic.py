@@ -95,7 +95,7 @@ class AnthropicProvider(BaseProvider):
         except ImportError as exc:
             raise ImportError(
                 "El provider Anthropic requiere el SDK 'anthropic'. "
-                "Instala el extra: pip install 'warden[providers]'"
+                "Install the extra from your checkout: pip install -e '.[providers]'"
             ) from exc
         return anthropic.Anthropic(api_key=api_key)
 

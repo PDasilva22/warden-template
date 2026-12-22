@@ -86,7 +86,7 @@ class OTelProvider:
         except ImportError:
             warnings.warn(
                 "opentelemetry no está instalado; usando NoOpProvider "
-                "(tracing desactivado). Instala 'warden[observability]' "
+                "(tracing desactivado). Instala el extra '.[observability]' "
                 "para trazas reales.",
                 stacklevel=2,
             )

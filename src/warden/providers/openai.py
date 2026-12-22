@@ -2,7 +2,7 @@
 
 El SDK `openai` NO se importa en la cabecera del módulo: solo dentro del
 constructor, y únicamente si no se inyecta un cliente (patrón ADR-0002:
-core 0-deps; el SDK es un extra `pip install warden[providers]`).
+core 0-deps; el SDK es un extra `pip install -e '.[providers]'`).
 
 Para tests sin red ni API keys se usa `MockOpenAIClient`, que imita el
 shape del SDK >= 1.0 (chat.completions.create -> choices[].message.content
@@ -101,7 +101,7 @@ class OpenAIProvider(BaseProvider):
         except ImportError as exc:
             raise ImportError(
                 "El provider OpenAI requiere el SDK 'openai'. "
-                "Instala el extra: pip install 'warden[providers]'"
+                "Install the extra from your checkout: pip install -e '.[providers]'"
             ) from exc
         return openai.OpenAI(api_key=api_key)
 

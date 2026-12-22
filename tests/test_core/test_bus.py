@@ -134,6 +134,27 @@ class TestRotation:
         segments = list(tmp_path.glob("events*.jsonl"))
         assert len(segments) >= 1
 
+    def test_rotation_keeps_every_event_and_the_chain(self, tmp_path):
+        """Rotations within one second must not overwrite earlier segments."""
+        path = tmp_path / "events.jsonl"
+        bus = EventBus(run_id="r", path=path, max_bytes=600)
+        for i in range(20):
+            bus.publish(actor="a", type="t", payload={"i": i})
+        assert len(list(tmp_path.glob("events.*.jsonl"))) > 1
+
+        reopened = EventBus(run_id="r", path=path, max_bytes=600)
+        assert [e.payload["i"] for e in reopened.restore()] == list(range(20))
+        reopened.publish(actor="a", type="t", payload={"i": 20})
+        assert EventBus(run_id="r", path=path).verify_chain() is True
+
+    def test_missing_rotated_segment_breaks_the_chain(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        bus = EventBus(run_id="r", path=path, max_bytes=600)
+        for i in range(20):
+            bus.publish(actor="a", type="t", payload={"i": i})
+        sorted(tmp_path.glob("events.*.jsonl"))[0].unlink()
+        assert EventBus(run_id="r", path=path).verify_chain() is False
+
 
 class TestEdgeCases:
     def test_empty_restore(self, tmp_path):

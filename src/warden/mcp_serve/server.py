@@ -1,7 +1,7 @@
 """MCP server wrapper: expone herramientas del harness vía MCP SDK v2.
 
 Import lazy del SDK MCP: si no está instalado, degrade con mensaje claro
-mencionando el extra `pip install warden[mcp]`.
+mencionando el extra `mcp` (`pip install -e '.[mcp]'` desde tu fork).
 
 Tools expuestos:
   - run_contract: crea y activa un contrato gobernable.
@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from warden import __version__
+
 
 class MCPSdkMissingError(RuntimeError):
     """Error claro cuando el SDK MCP no está disponible."""
@@ -23,7 +25,7 @@ class MCPSdkMissingError(RuntimeError):
     def __init__(self, reason: str = "MCP SDK no instalado") -> None:
         self.reason = reason
         super().__init__(
-            f"{reason}. Instale el extra: pip install 'warden[mcp]'"
+            f"{reason}. Install the extra from your checkout: pip install -e '.[mcp]'"
         )
 
 
@@ -209,7 +211,7 @@ class WardenMCPServer:
         if self._sdk is not None:
             sdk_mod = self._sdk
         else:
-            import mcp as sdk_mod  # lazy
+            from mcp import server as sdk_mod  # lazy: Server vive en mcp.server
 
         # Preparar callbacks para el servidor MCP v2
         on_list_tools = self._make_on_list_tools(sdk_mod)
@@ -218,7 +220,7 @@ class WardenMCPServer:
         # El SDK v2 acepta callbacks on_list_tools/on_call_tool en el constructor
         server = sdk_mod.Server(
             name="warden",
-            version="0.1.0",
+            version=__version__,
             on_list_tools=on_list_tools,
             on_call_tool=on_call_tool,
         )
@@ -228,7 +230,7 @@ class WardenMCPServer:
         """Crea el callback on_list_tools (el import de tipos es lazy:
         solo se resuelve cuando el callback se invoca en un contexto MCP real)."""
 
-        def on_list_tools_impl(*args, **kwargs):
+        async def on_list_tools_impl(*args, **kwargs):
             try:
                 from mcp.types import ListToolsResult
                 ToolCls = None
@@ -262,7 +264,7 @@ class WardenMCPServer:
         con SDK falso el callback nunca se invoca y no se necesita el real.
         """
 
-        def on_call_tool_impl(_ctx, request):
+        async def on_call_tool_impl(_ctx, request):
             from mcp.types import CallToolResult, TextContent
 
             name = request.name
@@ -296,10 +298,13 @@ class WardenMCPServer:
     # -- serve (punto de entrada) ------------------------------------------
 
     def serve(self, transport: str = "stdio") -> None:
-        """Ejecuta el servidor MCP (stdio o SSE).
+        """Ejecuta el servidor MCP por stdio (el único transporte soportado).
 
+        Cualquier otro transporte raises ValueError.
         Si el SDK no está disponible, raises MCPSdkMissingError.
         """
+        if transport != "stdio":
+            raise ValueError(f"Unsupported MCP transport: {transport!r} (only 'stdio')")
         if not self.sdk_available:
             raise MCPSdkMissingError("MCP SDK no disponible para serve")
 

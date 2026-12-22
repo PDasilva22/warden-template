@@ -116,3 +116,16 @@ class TestRunReporter:
         assert report["events"]["total"] == 0
         assert report["governance"]["policy_checks"] == 0
         assert report["governance"]["gated_percentage"] == 0.0
+
+
+def test_approval_latency_with_the_shipped_router(tmp_path):
+    """HitlRouter events carry the timestamps the latency metric needs."""
+    from warden.governance.hitl import ActionRequest, HitlRouter
+
+    bus = EventBus(run_id="r", path=tmp_path / "bus.jsonl")
+    router = HitlRouter(bus=bus)
+    token = router.request_approval(ActionRequest("deploy", "deploy", "prod"), ["alice"])
+    router.approve(token.token_id, "alice")
+
+    latency = RunReporter(bus).summarize()["governance"]["approval_latency_seconds"]
+    assert latency is not None and latency >= 0

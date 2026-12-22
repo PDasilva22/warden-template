@@ -296,6 +296,7 @@ class HitlRouter:
             "tool_name": action.tool_name,
             "target": action.target,
             "approvers": token.approvers,
+            "requested_at": token.requested_at,
             "expires_at": token.expires_at,
         })
         return token
@@ -310,6 +311,7 @@ class HitlRouter:
             "token_id": token.token_id,
             "approver": approver,
             "action_type": token.action_type,
+            "resolved_at": token.approved_at,
         })
         return token
 
@@ -322,6 +324,7 @@ class HitlRouter:
             "token_id": token.token_id,
             "approver": approver,
             "action_type": token.action_type,
+            "resolved_at": token.approved_at,
         })
         return token
 
